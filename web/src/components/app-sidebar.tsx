@@ -16,10 +16,10 @@ export function AppSidebar({ view, onSwitch, onSearch, state }: {
   function navigate(next: ViewKey) { onSwitch(next); if (isMobile) setOpenMobile(false) }
   return <Sidebar className="app-sidebar" variant="sidebar">
     <SidebarHeader className="px-5 pb-5 pt-7">
-      <button type="button" className="brand-home" aria-label="CloudQ Gateway 运维消息网关" onClick={() => navigate('overview')}>
-        <img src={`${import.meta.env.BASE_URL}brand/logo-lockup-inverse.svg`} alt="CloudQ Gateway" className="w-full max-w-52" />
+      <button type="button" className="brand-home" aria-label="SRE One SRE 智能网关" onClick={() => navigate('overview')}>
+        <img src={`${import.meta.env.BASE_URL}brand/logo-lockup-inverse.svg?v=sre-one-1`} alt="SRE One" className="h-10 w-auto max-w-full" />
         {/* The lockup includes bottom whitespace; tuck the subtitle beneath its wordmark. */}
-        <span className="-mt-2 block pl-[43px] text-[11px] leading-4 tracking-wider text-slate-400">运维消息网关</span>
+        <span className="-mt-2 block pl-[43px] text-[11px] leading-4 tracking-wider text-slate-400">SRE 智能网关</span>
       </button>
       <button type="button" className="sidebar-search" onClick={() => { onSearch(); if (isMobile) setOpenMobile(false) }}>
         <Search className="size-4" /><span>快速跳转</span><kbd>⌘ / Ctrl K</kbd>

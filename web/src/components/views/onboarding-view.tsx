@@ -20,7 +20,7 @@ export function OnboardingPage({ state, onSaved, onExit }: { state: AdminState; 
   function skip() { if (stepIndex === STEPS.length - 1) onExit(); else setStepIndex(stepIndex + 1) }
   return <div className="onboarding-shell">
     <aside className="onboarding-aside">
-      <img src={`${import.meta.env.BASE_URL}brand/logo-lockup-inverse.svg`} alt="CloudQ Gateway" className="w-56 max-w-full" />
+      <img src={`${import.meta.env.BASE_URL}brand/logo-lockup-inverse.svg?v=sre-one-1`} alt="SRE One" className="h-11 w-auto max-w-full self-start" />
       <div className="my-10 lg:my-16"><p className="text-[10px] tracking-[.2em] text-[#6de2cf]">WELCOME ABOARD</p><h1 className="mt-4 text-3xl font-semibold leading-snug tracking-tight">让智能运维，<br />走进团队的日常。</h1><p className="mt-5 max-w-xs text-sm leading-7 text-slate-400">连接云端智能体与企业微信，<br />从一次配置，开启持续协作。</p></div>
       <ol className="grid gap-3" aria-label="配置进度">
         {STEPS.map((step, index) => <li key={step.key}><button type="button" className="onboarding-step" aria-current={!allDone && index === stepIndex ? 'step' : undefined} onClick={() => setStepIndex(index)}><span className={`onboarding-step-number ${doneFlags[index] ? 'is-complete' : ''}`}>{doneFlags[index] ? <Check className="size-4" /> : `0${index + 1}`}</span><span className="flex-1 text-left text-sm">{step.title}</span><span className="text-[10px] opacity-60">{doneFlags[index] ? '已完成' : index === stepIndex ? '当前步骤' : '待配置'}</span></button></li>)}

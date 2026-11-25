@@ -53,7 +53,7 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    document.title = `${VIEW_META[view].title} · CloudQ Gateway`
+    document.title = `${VIEW_META[view].title} · SRE One`
     window.scrollTo({ top: 0 })
   }, [view, watchId])
 
@@ -148,7 +148,7 @@ export default function App() {
               </>
             )}
           </div>
-          <footer className="workspace-footer"><span>CloudQ Gateway</span><span>连接 · 洞察 · 行动</span></footer>
+          <footer className="workspace-footer"><span>SRE One</span><span>连接 · 洞察 · 行动</span></footer>
         </div>
       </SidebarInset>
       <QuickNavigation open={searchOpen} onOpenChange={setSearchOpen} onSwitch={switchView} />

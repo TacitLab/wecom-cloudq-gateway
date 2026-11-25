@@ -25,14 +25,14 @@ const svg = (width, height, title, content) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img"><title>${title}</title>${content}</svg>`;
 
 function hero() {
-  return svg(1200, 360, "企业微信 CloudQ 运维网关", [
+  return svg(1200, 360, "SRE One · SRE 智能网关", [
     rect(0, 0, 1200, 360, "#0b2235"),
     // The routed corner grows out of the message → agent → report motif.
     '<path d="M1160 0V44H1120V84H1080" fill="none" stroke="#246d9d" stroke-width="2"/>',
     '<path d="M1200 44H1180V84H1140" fill="none" stroke="#21445f" stroke-width="2"/>',
     mark(60, 40, 30),
-    text(106, 61, "CLOUDQ GATEWAY / WECOM × WMA", 14, "#a9c6dd", 500, 'letter-spacing="1.4"'),
-    text(58, 145, "CloudQ Gateway", 46, "#f4f8fc", 600),
+    text(106, 61, "SRE ONE / WECOM × WMA", 14, "#a9c6dd", 500, 'letter-spacing="1.4"'),
+    text(58, 145, "SRE One", 46, "#f4f8fc", 600),
     text(60, 204, "告警自动分析，结论主动送达。", 23, "#b5def7", 500),
     text(60, 243, "在群里继续追问，让 Agent 协助修复。", 21, "#95b3c9"),
     // Product illustration, explicitly labeled; no real user or cloud data.

@@ -1,6 +1,6 @@
-# CloudQ Gateway 标志
+# SRE One 标志
 
-2026-11-20，用户选定 **A 加粗 Q 造型 + B1 蓝色外层 / 浅青内层**。正式品牌名称为 **CloudQ Gateway**，不再使用 CA 或 CloudAgent 字母关联。
+2026-11-20，用户选定 **A 加粗 Q 造型 + B1 蓝色外层 / 浅青内层**。2026-11-25，产品更名为 **SRE One**，说明文字为「SRE 智能网关」，沿用已选定的图形与配色。
 
 ## 造型与颜色
 
@@ -12,10 +12,10 @@
 
 ## 字标与组合
 
-- 标准横向组合：图形 + 完整名称 **CloudQ Gateway**，作为一个锁定文件放置，不重新拼接或排字。
+- 标准横向组合：图形 + 完整名称 **SRE One**，作为一个锁定文件放置，不重新拼接或排字。
 - 字体为 Geist Variable，字重 600，保留字体 kerning，并增加轻微负字距。字体采用 SIL Open Font License 1.1；授权原文随资源交付。
 - 字标已经转为矢量轮廓，SVG 无字体依赖、不嵌入位图、不引用外部资源。
-- 页面标题与侧栏使用完整产品名；侧栏的说明文字为「运维消息网关」。
+- 页面标题与侧栏使用完整产品名；侧栏的说明文字为「SRE 智能网关」。
 
 ## 正式资源
 
@@ -37,7 +37,7 @@
 
 ## 使用边界
 
-- 独立图标最小显示尺寸为 16 px；完整横向组合建议至少 180 px 宽。
+- 独立图标最小显示尺寸为 16 px；完整横向组合建议至少 128 px 宽。
 - 图形周围至少保留图标画板的 1/16 净空（64 画板上为 4）；正文和其他图形不得进入。
 - 只使用交付的配色版本，不随 CSS 主题任意染色。
 - 不拉伸、不裁切、不改变尾部与气泡形状、不改变图形和字标比例、不额外加框，不重排组合标志。
@@ -49,8 +49,10 @@
 转换工具安装在临时目录，不加入应用运行依赖：
 
 ```bash
-npm install --prefix /tmp/cloudq-logo-tools --no-audit --no-fund potrace fontkit @resvg/resvg-js
+npm install --prefix /tmp/cloudq-logo-tools --no-audit --no-fund potrace fontkit@3 @resvg/resvg-js
 NODE_PATH=/tmp/cloudq-logo-tools/node_modules node scripts/render-brand.cjs
+# 仅更新当前字标，不重写历史对比板
+NODE_PATH=/tmp/cloudq-logo-tools/node_modules node scripts/render-brand.cjs --lockups-only
 NODE_PATH=/tmp/cloudq-readme-tools/node_modules node scripts/render-readme.cjs --hero-only
 ```
 

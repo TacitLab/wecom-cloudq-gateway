@@ -42,7 +42,7 @@ async function traceContours() {
 
 function outlinedWordmark() {
   const font = fontkit.openSync(path.join(root, "web/node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2")).getVariation({ wght: 600 });
-  const run = font.layout("CloudQ Gateway");
+  const run = font.layout("SRE One");
   const scale = 32 / font.unitsPerEm;
   let cursor = 0, minY = Infinity, maxY = -Infinity;
   const paths = run.glyphs.map((glyph, i) => {
@@ -98,6 +98,14 @@ async function main() {
   const lockupWidth = Math.ceil(68 + word.width + 10);
   const lockup = variant => wrap(lockupWidth, 64,
     `<g transform="translate(2 6) scale(.8125)">${mark(variant)}</g><g fill="${variant.text}" transform="translate(68 ${(32 + word.centerY).toFixed(3)}) scale(${word.scale} ${-word.scale})">${word.paths}</g>`);
+  if (process.argv.includes("--lockups-only")) {
+    for (const [key, variant] of Object.entries(variants)) {
+      const suffix = key === "color" ? "" : `-${key}`;
+      await exportAsset(`logo-lockup${suffix}`, lockup(variant), 1600, key === "white" || key === "inverse");
+    }
+    console.log(JSON.stringify({ exported: out, lockupWidth }));
+    return;
+  }
   const icon = wrap(64, 64, mark(variants.color));
   fs.writeFileSync(path.join(publicDir, "favicon.svg"), icon);
   fs.writeFileSync(path.join(publicDir, "brand-icon.png"), raster(icon, 512).asPng());
@@ -117,7 +125,7 @@ async function main() {
   const placed = (variant, x, y, size) => `<g transform="translate(${x} ${y}) scale(${size / 64})">${mark(variant)}</g>`;
   const group = lockup(variants.color).replace(/^<svg[^>]*>|<\/svg>$/g, "");
   const inverted = lockup(variants.inverse).replace(/^<svg[^>]*>|<\/svg>$/g, "");
-  let preview = `<rect width="1440" height="980" fill="#FFFFFF"/>${label(64, 58, "CLOUDQ GATEWAY / B1 FINAL", 14)}${label(64, 120, "蓝色外层，浅青内层。", 42, colors.ink)}${label(64, 163, "A 的加粗造型 × B1 内外双色 · 已选定", 20)}<path d="M64 198H1376" stroke="#E0E5ED"/>`;
+  let preview = `<rect width="1440" height="980" fill="#FFFFFF"/>${label(64, 58, "SRE ONE / B1", 14)}${label(64, 120, "蓝色外层，浅青内层。", 42, colors.ink)}${label(64, 163, "A 的加粗造型 × B1 内外双色 · 已选定", 20)}<path d="M64 198H1376" stroke="#E0E5ED"/>`;
   preview += placed(variants.color, 112, 246, 290);
   preview += `<g transform="translate(494 344) scale(2.1)">${group}</g>`;
   preview += `<rect x="530" y="503" width="38" height="12" rx="6" fill="${colors.outer}"/>${label(581, 516, colors.outer, 16)}<rect x="728" y="503" width="38" height="12" rx="6" fill="${colors.inner}"/>${label(779, 516, colors.inner, 16)}`;
