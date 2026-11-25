@@ -29,6 +29,7 @@ const notifier = require("./src/notifier");
 const scheduler = require("./src/scheduler");
 const store = require("./src/store");
 const { serverConfig } = require("./src/config");
+const { diagramFrameDocument } = require("./src/diagram-frame-document");
 const wecomPairing = require("./src/wecom-pairing");
 const { safeError } = require("./src/utils");
 
@@ -45,15 +46,15 @@ const WEB_MIME = {
 };
 const ADMIN_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; font-src 'self'";
 
-function serveAdmin(response, pathname) {
-  if (!fs.existsSync(path.join(WEB_DIST, "index.html"))) {
+function serveAdmin(response, pathname, webDist = WEB_DIST) {
+  if (!fs.existsSync(path.join(webDist, "index.html"))) {
     send(response, 503, { error: "Admin console not built. Run: npm --prefix web run build" });
     return;
   }
   let rel = decodeURIComponent(pathname.slice("/admin".length));
   if (!rel || rel === "/") rel = "/index.html";
-  let file = path.normalize(path.join(WEB_DIST, rel));
-  if (!file.startsWith(WEB_DIST + path.sep)) {
+  let file = path.normalize(path.join(webDist, rel));
+  if (!file.startsWith(webDist + path.sep)) {
     send(response, 403, { error: "Forbidden" });
     return;
   }
@@ -63,13 +64,19 @@ function serveAdmin(response, pathname) {
       send(response, 404, { error: "Not found" });
       return;
     }
-    file = path.join(WEB_DIST, "index.html");
+    file = path.join(webDist, "index.html");
   }
   const headers = { "Content-Security-Policy": ADMIN_CSP };
-  if (rel === "/diagram-frame.html" && file === path.join(WEB_DIST, "diagram-frame.html")) {
-    // Isolate the cloud SVG and its styles from the authenticated admin page.
-    headers["Content-Security-Policy"] = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox allow-scripts";
+  if (rel === "/diagram-frame.html" && file === path.join(webDist, "diagram-frame.html")) {
+    // A sandboxed frame cannot reliably reuse the parent's HTTP auth cache for
+    // subresources. Deliver its trusted renderer in this authenticated response.
+    const frame = diagramFrameDocument(fs.readFileSync(file, "utf8"),
+      fs.readFileSync(path.join(webDist, "diagram-frame.css"), "utf8"),
+      fs.readFileSync(path.join(webDist, "diagram-frame.js"), "utf8"));
+    headers["Content-Security-Policy"] = frame.policy;
     headers["X-Frame-Options"] = "SAMEORIGIN";
+    send(response, 200, frame.html, WEB_MIME[".html"], headers);
+    return;
   }
   if (hashedAsset) headers["Cache-Control"] = "max-age=31536000, immutable";
   send(response, 200, fs.readFileSync(file), WEB_MIME[path.extname(file)] || "application/octet-stream", headers);
@@ -154,7 +161,7 @@ function createServer(options = {}) {
         }
       }
       if ((url.pathname === "/admin" || url.pathname.startsWith("/admin/")) && request.method === "GET") {
-        serveAdmin(response, url.pathname);
+        serveAdmin(response, url.pathname, options.webDist);
         return;
       }
       if (url.pathname === "/api/admin/state" && request.method === "GET") {

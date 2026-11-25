@@ -2,9 +2,36 @@
 // @vitest-environment node
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 const { JSDOM } = createRequire(import.meta.url)('jsdom')
 const script = readFileSync(new URL('../../public/diagram-frame.js', import.meta.url), 'utf8')
+const { diagramFrameDocument } = createRequire(import.meta.url)('../../../src/diagram-frame-document.js')
+
+it('boots the authenticated self-contained document and renders without fetching frame assets', () => {
+  const template = readFileSync(new URL('../../public/diagram-frame.html', import.meta.url), 'utf8')
+  const style = readFileSync(new URL('../../public/diagram-frame.css', import.meta.url), 'utf8')
+  const { html } = diagramFrameDocument(template, style, script)
+  const errors: unknown[] = []
+  const parent = { postMessage: vi.fn() }
+  const dom = new JSDOM(html, { runScripts: 'dangerously', url: 'https://gateway.test/admin/diagram-frame.html',
+    beforeParse(window: Window) {
+      Object.defineProperty(window, 'parent', { value: parent })
+      window.addEventListener('error', event => errors.push(event.error))
+    },
+  })
+  const w = dom.window
+  expect(w.document.querySelectorAll('script[src],link[rel="stylesheet"]')).toHaveLength(0)
+  w.dispatchEvent(new w.MessageEvent('message', { source: parent, data: { type: 'architecture-diagram-render',
+    svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 80"><path d="M1 2L3 4"/></svg>', nodes: [],
+  } }))
+  const root = w.document.querySelector('#canvas > svg')
+  expect(root?.querySelector('path')?.getAttribute('d')).toBe('M1 2L3 4')
+  const fitted = root.getAttribute('viewBox')
+  w.dispatchEvent(new w.MessageEvent('message', { source: parent, data: { type: 'architecture-diagram-command', command: 'zoom-in' } }))
+  expect(root.getAttribute('viewBox')).not.toBe(fitted)
+  expect(errors).toEqual([])
+  dom.window.close()
+})
 
 it('fits a noninteractive thumbnail and extends the native grid without changing the architecture paths', () => {
   const dom = new JSDOM('<div id="canvas" tabindex="0"></div>', { runScripts: 'outside-only', url: 'https://gateway.test/admin/diagram-frame.html' })
