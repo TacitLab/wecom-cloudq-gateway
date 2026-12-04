@@ -2,6 +2,8 @@
 
 const crypto = require("node:crypto");
 const { db } = require("./database");
+const { parseSendMsgUrl } = require("./yunzhijia");
+const { validateAppId } = require("./feishu");
 
 function text(value, label, { required = true, max = 500 } = {}) {
   const result = String(value ?? "").trim();
@@ -166,7 +168,7 @@ function saveAgent(input, id, { runtimeVersion } = {}) {
   return getAgent(recordId);
 }
 function deleteAgent(id) {
-  if (db().prepare("SELECT COUNT(*) AS count FROM wecom_bots WHERE agent_config_id=?").get(id).count) throw new Error("WMA Agent is still paired with one or more WeCom Bots");
+  if (db().prepare("SELECT COUNT(*) AS count FROM wecom_bots WHERE agent_config_id=?").get(id).count) throw new Error("WMA Agent is still paired with one or more Bots");
   if (!db().prepare("DELETE FROM wma_agents WHERE id=?").run(id).changes) throw new Error("WMA Agent configuration not found");
 }
 function resetAgentSessions(id) {
@@ -179,10 +181,17 @@ function resetAgentSessions(id) {
 function botFromRow(row, { secrets = false } = {}) {
   if (!row) return undefined;
   return {
-    id: row.id,name: row.name,botId: row.bot_id,
-    ...(secrets ? { secret: row.secret } : { secretConfigured: true }),
+    id: row.id,name: row.name,botId: row.bot_id,platform: row.platform || "wecom",
+    ...(row.platform === "yunzhijia" ? {
+      yunzhijiaBotType: row.yunzhijia_bot_type,
+      ...(secrets ? { sendMsgUrl: row.send_msg_url } : {
+        sendUrlConfigured: Boolean(row.send_msg_url), sendUrlOrigin: new URL(row.send_msg_url).origin,
+      }),
+    } : (secrets ? { secret: row.secret } : { secretConfigured: Boolean(row.secret) })),
     agentConfigId: row.agent_config_id || null,agentName: row.agent_name || "",
-    enabled: Boolean(row.enabled),showThinking: Boolean(row.show_thinking),
+    // The first cloud release forced this field off; cloud replies now always
+    // stream public progress and answer blocks, including existing pairings.
+    enabled: Boolean(row.enabled),showThinking: row.platform === "yunzhijia" || Boolean(row.show_thinking),
     welcomeText: row.welcome_text,placeholder: row.placeholder,
     groupSessionScope: row.group_session_scope,wsUrl: row.ws_url || "",
     createdAt: row.created_at,updatedAt: row.updated_at,
@@ -266,39 +275,60 @@ function getBot(id, options) {
 function saveBot(input, id) {
   const database = db();
   const existing = id ? database.prepare("SELECT * FROM wecom_bots WHERE id = ?").get(id) : undefined;
-  if (id && !existing) throw new Error("WeCom Bot configuration not found");
+  if (id && !existing) throw new Error("Bot configuration not found");
+  const platform = input.platform ?? existing?.platform ?? "wecom";
+  if (!["wecom", "yunzhijia", "feishu"].includes(platform)) throw new Error("Invalid Bot platform");
+  if (existing && platform !== existing.platform) throw new Error("Invalid Bot platform change，请新增对应平台的配对");
   const agentId = text(input.agentConfigId, "WMA Agent pairing", { max: 100 });
   if (!getAgent(agentId)) throw new Error("Selected WMA Agent configuration not found");
-  const secret = text(input.secret, "Bot Secret", { required: !existing, max: 2000 });
+  const isYunzhijia = platform === "yunzhijia";
+  const secret = isYunzhijia ? "" : text(input.secret, platform === "feishu" ? "飞书 App Secret" : "Bot Secret", { required: !existing, max: 2000 });
+  const endpoint = isYunzhijia ? parseSendMsgUrl(text(input.sendMsgUrl, "云之家 Webhook", { required: !existing, max: 4000 }) || existing.send_msg_url) : null;
+  const yunzhijiaBotType = input.yunzhijiaBotType ?? existing?.yunzhijia_bot_type ?? "personal";
+  if (isYunzhijia && !["personal", "group"].includes(yunzhijiaBotType)) throw new Error("Invalid 云之家机器人类型");
+  if (input.groupSessionScope !== undefined && !["chat", "user"].includes(input.groupSessionScope)) throw new Error("Invalid group session scope");
   const now = Date.now();
   const record = {
     id: existing?.id || crypto.randomUUID(),
     name: text(input.name, "Bot name", { max: 100 }),
-    botId: text(input.botId, "Bot ID", { max: 200 }),
-    secretStored: secret || existing.secret,
+    botId: endpoint?.botId || text(input.botId, "Bot ID", { max: 200 }),
+    secretStored: isYunzhijia ? "" : (secret || existing.secret),
     agentConfigId: agentId,
     enabled: input.enabled === false ? 0 : 1,
-    showThinking: input.showThinking === undefined ? (existing?.show_thinking ?? 1) : (input.showThinking === false ? 0 : 1),
+    showThinking: isYunzhijia ? 1 : input.showThinking === undefined ? (existing?.show_thinking ?? 1) : (input.showThinking === false ? 0 : 1),
     welcomeText: text(input.welcomeText || "你好，我是企业智能助手。发送 /new 可以开始一个新会话。", "Welcome text", { max: 2000 }),
     placeholder: text(input.placeholder || "正在处理…", "Placeholder", { max: 500 }),
     groupSessionScope: input.groupSessionScope === "user" ? "user" : "chat",
-    wsUrl: text(input.wsUrl, "WebSocket URL", { required: false, max: 500 }) || null,
+    wsUrl: platform !== "wecom" ? null : text(input.wsUrl, "WebSocket URL", { required: false, max: 500 }) || null,
   };
+  if (platform === "feishu") {
+    validateAppId(record.botId);
+    if (existing && existing.bot_id !== record.botId) throw new Error("Invalid 飞书 App ID 不可更换，请新增配对以重新绑定推送群");
+    if (database.prepare("SELECT id FROM wecom_bots WHERE bot_id=? AND id<>?").get(record.botId, record.id)) {
+      throw new Error("Invalid 飞书应用已配对，请编辑已有配对");
+    }
+  }
+  if (isYunzhijia && database.prepare("SELECT id FROM wecom_bots WHERE bot_id=? AND id<>?").get(record.botId, record.id)) {
+    throw new Error("Invalid 云之家机器人已配对，请编辑已有配对");
+  }
   database.prepare(`
-    INSERT INTO wecom_bots (id,name,bot_id,secret,agent_config_id,enabled,show_thinking,welcome_text,placeholder,group_session_scope,ws_url,created_at,updated_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
-    ON CONFLICT(id) DO UPDATE SET name=excluded.name,bot_id=excluded.bot_id,secret=excluded.secret,agent_config_id=excluded.agent_config_id,enabled=excluded.enabled,show_thinking=excluded.show_thinking,welcome_text=excluded.welcome_text,placeholder=excluded.placeholder,group_session_scope=excluded.group_session_scope,ws_url=excluded.ws_url,updated_at=excluded.updated_at
-  `).run(record.id, record.name, record.botId, record.secretStored, record.agentConfigId, record.enabled, record.showThinking, record.welcomeText, record.placeholder, record.groupSessionScope, record.wsUrl, existing?.created_at || now, now);
+    INSERT INTO wecom_bots (id,name,bot_id,secret,agent_config_id,enabled,show_thinking,welcome_text,placeholder,group_session_scope,ws_url,created_at,updated_at,platform,send_msg_url,yunzhijia_bot_type)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(id) DO UPDATE SET name=excluded.name,bot_id=excluded.bot_id,secret=excluded.secret,agent_config_id=excluded.agent_config_id,enabled=excluded.enabled,show_thinking=excluded.show_thinking,welcome_text=excluded.welcome_text,placeholder=excluded.placeholder,group_session_scope=excluded.group_session_scope,ws_url=excluded.ws_url,updated_at=excluded.updated_at,send_msg_url=excluded.send_msg_url,yunzhijia_bot_type=excluded.yunzhijia_bot_type
+  `).run(record.id, record.name, record.botId, record.secretStored, record.agentConfigId, record.enabled, record.showThinking, record.welcomeText, record.placeholder, record.groupSessionScope, record.wsUrl, existing?.created_at || now, now, platform, endpoint?.sendMsgUrl || null, yunzhijiaBotType);
   return getBot(record.id);
 }
 
 function deleteBot(id) {
+  if (db().prepare("SELECT 1 FROM scheduled_tasks WHERE bot_config_id=? LIMIT 1").get(id)) {
+    throw new Error("Bot is still used by scheduled tasks，请先删除或更换关联定时任务的 Bot");
+  }
   if (db().prepare("SELECT 1 FROM architecture_watch_settings WHERE bot_config_id=? LIMIT 1").get(id)) {
     throw new Error("Bot is still used by architecture duty settings，请先在架构详情中解除 Bot 配置");
   }
   const alertRefs = db().prepare("SELECT COUNT(*) AS count FROM alert_integrations WHERE bot_config_id=?").get(id).count;
-  if (alertRefs) throw new Error("WeCom Bot is still used by one or more alert integrations");
-  if (!db().prepare("DELETE FROM wecom_bots WHERE id = ?").run(id).changes) throw new Error("WeCom Bot configuration not found");
+  if (alertRefs) throw new Error("Bot is still used by one or more alert integrations");
+  if (!db().prepare("DELETE FROM wecom_bots WHERE id = ?").run(id).changes) throw new Error("Bot configuration not found");
 }
 
 function pairForBot(id) {

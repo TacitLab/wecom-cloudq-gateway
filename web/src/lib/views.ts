@@ -1,6 +1,10 @@
-export type ViewKey = 'overview' | 'pairings' | 'agents' | 'wma-credentials' | 'tencent-credentials' | 'alerts' | 'architecture-watches'
+export type ViewKey = 'overview' | 'pairings' | 'agents' | 'wma-credentials' | 'tencent-credentials' | 'alerts' | 'architecture-watches' | 'scheduled-tasks'
 
 export const VIEW_META: Record<ViewKey, { title: string; description: string; group: string; eyebrow: string }> = {
+  'scheduled-tasks': {
+    group: '运维工作台', eyebrow: 'SCHEDULED TASKS', title: '定时任务',
+    description: '让 Agent 按时执行任务，将结果送到你的会话。',
+  },
   overview: {
     group: '运维工作台', eyebrow: 'WORKSPACE OVERVIEW',
     title: '工作区概览',
@@ -13,7 +17,7 @@ export const VIEW_META: Record<ViewKey, { title: string; description: string; gr
   },
   pairings: {
     group: '连接与智能体', eyebrow: 'BOT CONNECTIONS',
-    title: '企业微信 Bot 配对',
+    title: 'Bot 配对',
     description: '连接团队与智能体，让每一条运维消息都有回应。',
   },
   agents: {

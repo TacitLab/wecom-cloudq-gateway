@@ -299,6 +299,45 @@ function db() {
     WHERE a.wma_version_id IS NOT NULL;
   `);
   require("./prepare-wma-storage").prepareBotBindings(database);
+  // Keep the existing table and foreign keys; older records are WeCom Bots.
+  const botColumns = new Set(database.prepare("PRAGMA table_info(wecom_bots)").all().map(column => column.name));
+  for (const [name, definition] of Object.entries({
+    platform: "TEXT NOT NULL DEFAULT 'wecom'",
+    send_msg_url: "TEXT",
+    yunzhijia_bot_type: "TEXT NOT NULL DEFAULT 'personal'",
+  })) {
+    if (!botColumns.has(name)) database.exec(`ALTER TABLE wecom_bots ADD COLUMN ${name} ${definition}`);
+  }
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS scheduled_tasks (
+      id TEXT PRIMARY KEY, name TEXT NOT NULL,
+      bot_config_id TEXT NOT NULL REFERENCES wecom_bots(id) ON DELETE RESTRICT,
+      prompt TEXT NOT NULL, schedule_json TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1,
+      target_chat_id TEXT, target_chat_name TEXT, bind_code TEXT NOT NULL UNIQUE,
+      revision INTEGER NOT NULL DEFAULT 1, next_run_at INTEGER NOT NULL,
+      created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS scheduled_runs (
+      id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES scheduled_tasks(id) ON DELETE CASCADE,
+      source TEXT NOT NULL, scheduled_at INTEGER NOT NULL, destination_json TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'queued', answer TEXT NOT NULL DEFAULT '', session_id TEXT,
+      messages_json TEXT, parts_sent INTEGER NOT NULL DEFAULT 0,
+      attempts INTEGER NOT NULL DEFAULT 0, next_attempt_at INTEGER NOT NULL DEFAULT 0,
+      error TEXT, started_at INTEGER, completed_at INTEGER, created_at INTEGER NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS scheduled_run_active ON scheduled_runs(task_id)
+      WHERE status IN ('queued','running','delivery_pending');
+    CREATE UNIQUE INDEX IF NOT EXISTS scheduled_run_slot ON scheduled_runs(task_id,scheduled_at) WHERE source='schedule';
+    CREATE INDEX IF NOT EXISTS scheduled_run_history ON scheduled_runs(task_id,created_at);
+    CREATE TABLE IF NOT EXISTS scheduled_run_attachments (
+      run_id TEXT NOT NULL REFERENCES scheduled_runs(id) ON DELETE CASCADE,
+      ordinal INTEGER NOT NULL, filename TEXT NOT NULL, content BLOB NOT NULL, sent_at INTEGER,
+      PRIMARY KEY(run_id,ordinal)
+    );
+  `);
+  if (!database.prepare("PRAGMA table_info(scheduled_runs)").all().some(column => column.name === "result_error")) {
+    database.exec("ALTER TABLE scheduled_runs ADD COLUMN result_error TEXT");
+  }
   return database;
 }
 

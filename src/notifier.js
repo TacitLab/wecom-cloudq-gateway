@@ -14,16 +14,16 @@ function clientFor(botConfigId) {
   return clients.get(botConfigId);
 }
 
-async function replyStream(botConfigId, frame, streamId, content, finish) {
+async function replyStream(botConfigId, frame, streamId, content, finish, options) {
   const client = clientFor(botConfigId);
-  if (!client?.isConnected) throw new Error("WeCom Bot long connection is not available");
-  return client.replyStream(frame, streamId, content, finish);
+  if (!client?.isConnected) throw new Error("Bot long connection is not available");
+  return options ? client.replyStream(frame, streamId, content, finish, options) : client.replyStream(frame, streamId, content, finish);
 }
 
-async function sendMessage(botConfigId, chatId, content) {
+async function sendMessage(botConfigId, chatId, content, { plainText = false } = {}) {
   const client = clientFor(botConfigId);
-  if (!client?.isConnected) throw new Error("WeCom Bot long connection is not available");
-  const response = await client.sendMessage(String(chatId), {
+  if (!client?.isConnected && !client?.canSendMessages) throw new Error("Bot long connection is not available");
+  const response = await client.sendMessage(String(chatId), plainText ? { msgtype: "text", text: { content: String(content) } } : {
     msgtype: "markdown",
     markdown: { content: String(content) },
   });
@@ -41,6 +41,7 @@ async function sendHtmlFile(botConfigId, attachment, send, signal) {
   signal?.throwIfAborted();
   const client = clientFor(botConfigId);
   if (!client?.isConnected) throw new Error("WeCom Bot long connection is not available");
+  if (!client.uploadMedia) throw new Error("此 Bot 不支持文件附件，请使用文本报告");
   const uploaded = await client.uploadMedia(attachment.buffer, { type: "file", filename: attachment.filename });
   if (!uploaded?.media_id) throw new Error("WeCom media upload did not return media_id");
   signal?.throwIfAborted();

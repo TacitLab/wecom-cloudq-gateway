@@ -1,9 +1,10 @@
-import { ArrowLeftRight, BellRing, Bot, CloudCog, KeyRound, LayoutDashboard, Network } from 'lucide-react'
+import { Clock, ArrowLeftRight, BellRing, Bot, CloudCog, KeyRound, LayoutDashboard, Network } from 'lucide-react'
 
 export const NAV_GROUPS = [
   { label: '运维工作台', items: [
     { key: 'overview' as const, label: '概览', icon: LayoutDashboard },
     { key: 'architecture-watches' as const, label: '架构值守', icon: Network },
+    { key: 'scheduled-tasks' as const, label: '定时任务', icon: Clock },
     { key: 'alerts' as const, label: '告警 RCA', icon: BellRing },
   ] },
   { label: '连接与智能体', items: [

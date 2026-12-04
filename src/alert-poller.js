@@ -82,7 +82,7 @@ async function pollNow(id, options = {}) {
   const integration = alertStore.getIntegration(id, { secrets: true });
   if (!integration) throw new Error("Alert integration not found");
   if (!integration.agentConfigId) throw new Error("WMA Agent is not bound to this Bot");
-  if (!integration.targetChatId) throw new Error("Target WeCom group is not bound");
+  if (!integration.targetChatId) throw new Error("推送目标会话尚未绑定");
   return pollIntegration(integration, options);
 }
 

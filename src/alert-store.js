@@ -5,6 +5,7 @@ const { validateMonitorType, validateRegion } = require("./alert-config");
 const { db } = require("./database");
 const { runtimeConfig } = require("./config");
 const { expectsHtmlAttachment } = require("./html-reply");
+const { fixedTarget } = require("./bot-target");
 
 function text(value, label, { required = true, max = 1000 } = {}) {
   const result = String(value ?? "").trim();
@@ -30,6 +31,7 @@ function newBindCode() {
 
 function integrationFromRow(row, { secrets = false } = {}) {
   if (!row) return undefined;
+  const target = fixedTarget({ platform: row.bot_platform, botId: row.remote_bot_id, name: row.bot_name, yunzhijiaBotType: row.bot_type });
   return {
     id: row.id,
     name: row.name,
@@ -54,8 +56,8 @@ function integrationFromRow(row, { secrets = false } = {}) {
     includeRecovery: Boolean(row.include_recovery),
     enabled: Boolean(row.enabled),
     bindCode: row.bind_code,
-    targetChatId: row.target_chat_id || "",
-    targetChatName: row.target_chat_name || "",
+    targetChatId: target?.id || row.target_chat_id || "",
+    targetChatName: target?.name || row.target_chat_name || "",
     lastAttemptAt: row.last_attempt_at,
     lastSuccessAt: row.last_success_at,
     lastError: row.last_error || "",
@@ -65,7 +67,8 @@ function integrationFromRow(row, { secrets = false } = {}) {
 }
 
 const INTEGRATION_SELECT = `
-  SELECT i.*, b.agent_config_id AS bound_agent_id, b.name AS bot_name, a.name AS agent_name, c.name AS credential_name
+  SELECT i.*, b.agent_config_id AS bound_agent_id, b.name AS bot_name, b.platform AS bot_platform,
+    b.bot_id AS remote_bot_id, b.yunzhijia_bot_type AS bot_type, a.name AS agent_name, c.name AS credential_name
   FROM alert_integrations i
   JOIN wecom_bots b ON b.id=i.bot_config_id
   LEFT JOIN wma_agents a ON a.id=b.agent_config_id
@@ -161,13 +164,13 @@ function setIntegrationEnabled(id, enabled) {
   return getIntegration(id);
 }
 
-function bindChat(bindCode, botConfigId, chatId) {
+function bindChat(bindCode, botConfigId, chatId, chatName) {
   const code = text(bindCode, "Bind code", { max: 32 }).toUpperCase();
   const integration = db().prepare("SELECT * FROM alert_integrations WHERE bind_code=?").get(code);
   if (!integration) throw new Error("绑定码无效或已过期");
   if (integration.bot_config_id !== botConfigId) throw new Error("该绑定码不属于当前 Bot");
   db().prepare("UPDATE alert_integrations SET target_chat_id=?,target_chat_name=?,bind_code=?,updated_at=? WHERE id=?")
-    .run(String(chatId), `群聊 ${String(chatId).slice(-8)}`, newBindCode(), Date.now(), integration.id);
+    .run(String(chatId), chatName || `群聊 ${String(chatId).slice(-8)}`, newBindCode(), Date.now(), integration.id);
   return getIntegration(integration.id);
 }
 
@@ -296,7 +299,8 @@ function retryJob(id) {
   const row = db().prepare("SELECT * FROM alert_jobs WHERE id=?").get(id);
   if (!row) throw new Error("Alert job not found");
   const hasAttachments = db().prepare("SELECT 1 FROM alert_job_attachments WHERE job_id=? LIMIT 1").get(id);
-  const missingLegacyHtml = expectsHtmlAttachment(row.prompt) && !hasAttachments;
+  const bot = db().prepare("SELECT b.platform FROM wecom_bots b JOIN alert_integrations a ON a.bot_config_id=b.id WHERE a.id=?").get(row.integration_id);
+  const missingLegacyHtml = bot?.platform !== "yunzhijia" && expectsHtmlAttachment(row.prompt) && !hasAttachments;
   const status = row.answer && !row.attachment_error && !missingLegacyHtml ? "delivery_pending" : "queued";
   if (status === "queued" || row.status === "delivered") {
     db().prepare("UPDATE alert_jobs SET text_delivered=0 WHERE id=?").run(id);

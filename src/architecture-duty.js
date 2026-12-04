@@ -147,7 +147,7 @@ async function collectAlarms(id, settings, detail, credential, window, now, opti
 
 async function runCheck(id, options = {}) {
   const settings = duty.getSettings(id), now = options.now || Date.now();
-  if (!settings.enabled || !settings.targetChatId) return { skipped: true, reason: "请先保存启用值守并绑定推送群" };
+  if (!settings.enabled || !settings.targetChatId) return { skipped: true, reason: "请先保存启用值守并绑定推送会话" };
   const window = duty.scheduleWindow(settings.schedule, now);
   if (!window) return { skipped: true, reason: "当前不在值守时段（Asia/Shanghai）" };
   db().prepare("UPDATE architecture_watch_settings SET last_attempt_at=? WHERE watch_id=?").run(now, id);

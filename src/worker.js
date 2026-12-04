@@ -23,17 +23,46 @@ function failureMessage(error) {
   return "处理失败，请稍后重试。发送 /new 可以重新开始会话。";
 }
 
-async function sendUpdate(task, content, finish) {
+async function sendUpdate(task, content, finish, options) {
   const limit = runtimeConfig().streamMaxBytes;
-  const answer = truncateUtf8(content, limit);
+  const answer = ["yunzhijia", "feishu"].includes(registry.getBot(task.botConfigId)?.platform) ? content : truncateUtf8(content, limit);
   store.updateTask(task.id, { answer });
-  await notifier.replyStream(task.botConfigId, task.frame, task.streamId, answer, finish);
+  return notifier.replyStream(task.botConfigId, task.frame, task.streamId, answer, finish, options);
+}
+
+function cloudUpdates(task, options) {
+  let latest = "", flushed = "";
+  let pending, closed = false;
+  const flush = () => {
+    if (closed || pending || options.signal?.aborted) return;
+    pending = (async () => {
+      if (latest !== flushed) {
+        const snapshot = latest;
+        await sendUpdate(task, snapshot, false, options);
+        flushed = snapshot;
+      }
+    })().catch(error => {
+      if (!options.signal?.aborted) console.error("bot_progress_failed", { taskId: task.id, message: safeError(error) });
+    }).finally(() => { pending = null; });
+  };
+  const timer = setInterval(flush, 1500);
+  timer.unref?.();
+  return {
+    push(content) { latest = content; if (!flushed) queueMicrotask(flush); },
+    async close() { closed = true; clearInterval(timer); await pending; },
+  };
 }
 
 async function handleTask(task, options = {}) {
   const bot = registry.getBot(task.botConfigId);
   const agent = registry.getAgent(task.agentConfigId, { secrets: true });
   if (!bot || !agent) throw new Error("Bot-Agent pairing was removed before the task started");
+  const updates = ["yunzhijia", "feishu"].includes(bot.platform) ? cloudUpdates(task, options) : null;
+  try { return await runTask(task, options, bot, agent, updates); }
+  finally { await updates?.close(); }
+}
+
+async function runTask(task, options, bot, agent, updates) {
   const adapter = adapterFor(agent);
   const route = { botConfigId: bot.id, agentConfigId: agent.id, agentRevision: agent.revision };
 
@@ -41,7 +70,8 @@ async function handleTask(task, options = {}) {
     const created = await adapter.createConversation(`${task.conversationKey}:${Date.now()}`, options);
     store.setConversation(task.conversationKey, route, created);
     const answer = "新会话已创建。接下来的消息会使用新的上下文。";
-    await sendUpdate(task, answer, true);
+    await updates?.close();
+    await sendUpdate(task, answer, true, updates ? options : undefined);
     store.updateTask(task.id, { status: "completed", sessionId: created.sessionId });
     store.redactTask(task.id);
     return;
@@ -58,8 +88,12 @@ async function handleTask(task, options = {}) {
   let sendChain = Promise.resolve();
   let response;
   try {
-    response = await adapter.sendMessage(conversation, task.content, (delta) => {
+    const content = bot.platform === "yunzhijia"
+      ? `${task.content}\n\n[回复渠道说明：本次通过云之家文本消息分段交付。请用简短段落和清晰列表，适时提供简洁的执行进度说明；此渠道不支持文件附件，不要声称已发送文件。]`
+      : task.content;
+    response = await adapter.sendMessage(conversation, content, (delta) => {
       answer += delta;
+      if (updates) { if (bot.showThinking !== false) updates.push(answer); return; }
       const now = Date.now();
       if (bot.showThinking !== false && now - lastFlushAt >= runtimeConfig().streamFlushIntervalMs) {
         lastFlushAt = now;
@@ -68,9 +102,11 @@ async function handleTask(task, options = {}) {
           console.error("wecom_stream_update_failed", { taskId: task.id, message: safeError(error) });
         });
       }
-    }, { ...options, showThinking: bot.showThinking, htmlAttachments: true });
+    }, { ...options, showThinking: bot.showThinking, htmlAttachments: bot.platform !== "yunzhijia",
+      messagePrefix: updates ? "" : undefined });
   } finally {
     await sendChain;
+    await updates?.close();
   }
 
   options.signal?.throwIfAborted();
@@ -94,8 +130,9 @@ async function handleTask(task, options = {}) {
     }
   }
   const fallback = deliveryError || response?.warnings?.length ? "任务已结束。" : "任务已完成。";
-  const finalAnswer = finalizeAgentText([answer || fallback, ...deliveryNotes].join("\n\n"));
-  await sendUpdate(task, finalAnswer, true);
+  const output = [answer || fallback, ...deliveryNotes].join("\n\n");
+  const finalAnswer = updates ? output : finalizeAgentText(output);
+  await sendUpdate(task, finalAnswer, true, updates ? options : undefined);
   store.updateTask(task.id, {
     status: deliveryError || response?.warnings?.length ? "failed" : "completed",
     answer: finalAnswer,

@@ -1,3 +1,4 @@
+import { botBindingHint, botLabel, botTargetLabel } from '@/lib/bot-channel'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Activity, ArrowLeft, ArrowRight, Check, FileText, LoaderCircle, RefreshCw, Search, Server } from 'lucide-react'
 
@@ -60,7 +61,7 @@ export function AlertDialogForm({ open, record, state, onOpenChange, onSaved }: 
     initializedRecordRef.current = initializationKey
     setStep(0)
     setName(record?.name ?? '')
-    setBotConfigId(record?.botConfigId ?? state.bots[0]?.id ?? '')
+    setBotConfigId(record?.botConfigId ?? state.bots.find(bot => bot.enabled && bot.agentConfigId)?.id ?? '')
     setCredentialId(record?.credentialId ?? state.tencentCredentials[0]?.id ?? '')
     setNamespace(record?.namespace ?? '')
     setPollIntervalSeconds(String(record?.pollIntervalSeconds ?? 60))
@@ -111,6 +112,8 @@ export function AlertDialogForm({ open, record, state, onOpenChange, onSaved }: 
   const missingPolicyIds = policyIds.filter((id) => !policies.some((policy) => policy.id === id))
   const sourceName = alertSourceName(monitorType)
   const selectedBot = state?.bots.find((bot) => bot.id === botConfigId)
+  const targetLabel = botTargetLabel(selectedBot)
+  const directTarget = selectedBot?.platform === 'yunzhijia'
   const keepsBinding = Boolean(record?.targetChatId && record.botConfigId === botConfigId)
   const scopeSummary = policyScope === 'selected' ? `指定 ${policyIds.length} 个策略` : namespace
     ? `全部策略 · ${namespaces.find(([id]) => id === namespace)?.[1] ?? namespace}` : '该来源下的全部策略'
@@ -155,7 +158,7 @@ export function AlertDialogForm({ open, record, state, onOpenChange, onSaved }: 
           initialLookbackSeconds: Number(initialLookbackSeconds), overlapSeconds: Number(overlapSeconds),
           promptTemplate, includeRecovery,
         }),
-      }), '保存中…', keepsBinding ? '告警配置已更新' : '配置已保存，请在目标群发送绑定指令')
+      }), '保存中…', directTarget ? '配置已保存，将推送到云之家固定会话' : keepsBinding ? '告警配置已更新' : `配置已保存，请在${targetLabel}发送绑定指令`)
       onOpenChange(false)
       await onSaved()
     } catch {
@@ -170,7 +173,7 @@ export function AlertDialogForm({ open, record, state, onOpenChange, onSaved }: 
       <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{record ? '编辑告警 RCA' : '新增告警 RCA'}</DialogTitle>
-          <DialogDescription>选择需要诊断的告警，由 Bot 绑定的 Agent 分析并推送到企业微信群。</DialogDescription>
+          <DialogDescription>选择需要诊断的告警，由 Bot 绑定的 Agent 分析并推送到企业微信、云之家或飞书。</DialogDescription>
         </DialogHeader>
         <ol aria-label="配置步骤" className="grid grid-cols-4 gap-1 border-b pb-4 sm:gap-2">
           {steps.map((label, index) => (
@@ -295,24 +298,25 @@ export function AlertDialogForm({ open, record, state, onOpenChange, onSaved }: 
               {step === 2 && <>
                 <div>
                   <h3 className="text-base font-medium">设置诊断与结果推送</h3>
-                  <p className="mt-1 text-sm text-muted-foreground">每条新告警创建独立诊断会话，结果推送到绑定的企业微信群。</p>
+                  <p className="mt-1 text-sm text-muted-foreground">每条新告警创建独立诊断会话，结果推送到所选 Bot 绑定的会话。</p>
                 </div>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="grid gap-2"><Label htmlFor="alert-name">配置名称</Label><Input id="alert-name" required maxLength={100} placeholder={`生产环境 · ${sourceName}`} value={name} onChange={(e) => setName(e.target.value)} /></div>
                   <div className="grid gap-2"><Label htmlFor="alert-bot">执行 Bot</Label>
                     <Select required value={botConfigId} onValueChange={(v) => setBotConfigId(v ?? '')}>
-                      <SelectTrigger id="alert-bot"><SelectValue>{(v) => state?.bots.find((b) => b.id === v)?.name ?? '请选择 Bot'}</SelectValue></SelectTrigger>
-                      <SelectContent>{(state?.bots ?? []).map((bot) => <SelectItem key={bot.id} value={bot.id}>{bot.name}</SelectItem>)}</SelectContent>
+                      <SelectTrigger id="alert-bot"><SelectValue>{(v) => state?.bots.find((b) => b.id === v) ? botLabel(state.bots.find((b) => b.id === v)!) : '请选择 Bot'}</SelectValue></SelectTrigger>
+                      <SelectContent alignItemWithTrigger={false}>{(state?.bots ?? []).filter(bot => bot.enabled && bot.agentConfigId).map((bot) => <SelectItem key={bot.id} value={bot.id}>{botLabel(bot)}</SelectItem>)}</SelectContent>
                     </Select>
                   </div>
                 </div>
                 <div className="grid gap-2"><Label htmlFor="alert-interval">轮询间隔（秒）</Label><Input id="alert-interval" type="number" required min={30} value={pollIntervalSeconds} onChange={(e) => setPollIntervalSeconds(e.target.value)} /><p className="text-xs text-muted-foreground">默认每 60 秒检查一次，只对未处理的新告警执行 RCA。</p></div>
                 <p className="text-xs leading-relaxed text-muted-foreground">RCA 使用所选 Bot 绑定 Agent 的使用版本和运行环境。云资源凭证请在 WMA Agent 的凭证注入版中配置。</p>
-                <label className="flex items-center gap-2 text-sm"><Checkbox checked={enabled} onCheckedChange={(v) => setEnabled(v === true)} />{keepsBinding ? '启用自动轮询' : '绑定目标群后启用自动轮询'}</label>
-                <p className="text-xs leading-relaxed text-muted-foreground">{keepsBinding
-                  ? `推送到 ${record?.targetChatName || '已绑定企业微信群'}。`
-                  : `${record?.targetChatId ? '更换 Bot 后需重新绑定目标群。' : ''}保存后获取绑定指令，在目标企业微信群发送后才会开始自动轮询。`}</p>
+                <label className="flex items-center gap-2 text-sm"><Checkbox checked={enabled} onCheckedChange={(v) => setEnabled(v === true)} />{directTarget || keepsBinding ? '启用自动轮询' : '绑定目标会话后启用自动轮询'}</label>
+                <p className="text-xs leading-relaxed text-muted-foreground">{directTarget ? botBindingHint(selectedBot) : keepsBinding
+                  ? `推送到 ${record?.targetChatName || '已绑定会话'}。`
+                  : `${record?.targetChatId ? '更换 Bot 后需重新绑定目标会话。' : ''}保存后获取绑定指令，在${targetLabel}发送后才会开始自动轮询。`}</p>
                 {!timingSettingsValid && <p role="alert" className="text-xs text-destructive">请检查轮询间隔、首次回溯和重叠窗口，分别填写不小于 30、60、0 的整数。</p>}
+                {selectedBot?.platform === 'yunzhijia' && <p className="text-xs text-muted-foreground">云之家以文本发送完整 RCA 报告，长报告自动分段，不发送文件附件。</p>}
                 <AdvancedSection>
                   <div className="flex flex-col gap-4">
                     <div className="grid grid-cols-2 gap-4">
@@ -368,11 +372,11 @@ export function AlertDialogForm({ open, record, state, onOpenChange, onSaved }: 
                     <dt className="text-muted-foreground">执行 Bot</dt><dd>{selectedBot?.name}</dd>
                     <dt className="text-muted-foreground">诊断 Agent</dt><dd>{selectedBot?.agentName}</dd>
                     <dt className="text-muted-foreground">轮询间隔</dt><dd>每 {pollIntervalSeconds} 秒</dd>
-                    <dt className="text-muted-foreground">运行状态</dt><dd>{enabled ? keepsBinding ? '保存后启用自动轮询' : '绑定目标群后启用自动轮询' : '已暂停自动轮询'}</dd>
-                    <dt className="text-muted-foreground">推送目标</dt><dd>{keepsBinding ? record?.targetChatName || '已绑定企业微信群' : '保存后绑定企业微信群'}</dd>
+                    <dt className="text-muted-foreground">运行状态</dt><dd>{enabled ? directTarget || keepsBinding ? '保存后启用自动轮询' : '绑定目标会话后启用自动轮询' : '已暂停自动轮询'}</dd>
+                    <dt className="text-muted-foreground">推送目标</dt><dd>{directTarget ? `${targetLabel}（固定地址）` : keepsBinding ? record?.targetChatName || '已绑定会话' : `保存后绑定${targetLabel}`}</dd>
                     <dt className="text-muted-foreground">WMA 版本</dt><dd>{state?.agents.find(agent => agent.id === selectedBot?.agentConfigId)?.wmaVersionName || '跟随 WMA 路由'}</dd>
                   </dl>
-                  {!keepsBinding && <p className="mt-3 border-t pt-3 text-xs leading-relaxed text-muted-foreground">{record?.targetChatId ? '更换 Bot 后需重新绑定目标群。' : ''}保存后，将所选 Bot 加入目标群并发送页面上的 /bind-alert 指令完成绑定。</p>}
+                  {!directTarget && !keepsBinding && <p className="mt-3 border-t pt-3 text-xs leading-relaxed text-muted-foreground">{record?.targetChatId ? '更换 Bot 后需重新绑定目标会话。' : ''}保存后，{botBindingHint(selectedBot)}</p>}
                 </section>
                 <section aria-label="高级设置预览" className="rounded-lg border p-4 text-sm">
                   <div className="mb-3 flex items-center justify-between gap-2">
@@ -395,7 +399,7 @@ export function AlertDialogForm({ open, record, state, onOpenChange, onSaved }: 
           </div>
           <DialogFooter className="border-t pt-4">
             <Button type="button" variant="outline" disabled={saving} onClick={() => step > 0 ? setStep(step - 1) : onOpenChange(false)}>{step > 0 && <ArrowLeft />}{step > 0 ? '上一步' : '取消'}</Button>
-            <Button type="submit" disabled={saving || !canContinue}>{saving ? <><LoaderCircle className="animate-spin" />保存中…</> : step < steps.length - 1 ? <>{step === 2 ? '预览配置' : '下一步'}<ArrowRight /></> : keepsBinding ? '保存配置' : '保存并获取绑定指令'}</Button>
+            <Button type="submit" disabled={saving || !canContinue}>{saving ? <><LoaderCircle className="animate-spin" />保存中…</> : step < steps.length - 1 ? <>{step === 2 ? '预览配置' : '下一步'}<ArrowRight /></> : directTarget || keepsBinding ? '保存配置' : '保存并获取绑定指令'}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

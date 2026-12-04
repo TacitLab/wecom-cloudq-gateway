@@ -5,6 +5,7 @@ const { db } = require("./database");
 const registry = require("./registry");
 const watches = require("./architecture-watch");
 const { normalizeApplications } = require("./apm");
+const { fixedTarget } = require("./bot-target");
 
 const DEFAULTS = { pollIntervalSeconds: 60,
   rcaEnabled: false, schedule: { allDay: true, start: "09:00", end: "18:00", days: [0, 1, 2, 3, 4, 5, 6] }, products: {}, apmApplications: [] };
@@ -25,8 +26,9 @@ function getSettings(id) {
     products: Object.fromEntries(Object.entries(stored.products || {}).map(([key, value]) => [key, {
       enabled: Boolean(value.enabled), alarms: Boolean(value.alarms), metrics: Boolean(value.metrics), resourceIds: value.resourceIds || [],
     }])) };
+  const target = fixedTarget(row.bot_config_id ? registry.getBot(row.bot_config_id) : null);
   return { ...config, enabled: Boolean(row.enabled), botConfigId: row.bot_config_id || "",
-    targetChatId: row.target_chat_id || "", targetChatName: row.target_chat_name || "",
+    targetChatId: target?.id || row.target_chat_id || "", targetChatName: target?.name || row.target_chat_name || "",
     bindCode: row.bind_code, revision: row.revision, lastAttemptAt: row.last_attempt_at, lastSuccessAt: row.last_success_at,
     lastError: row.last_error || "", updatedAt: row.updated_at };
 }
@@ -95,11 +97,12 @@ function setEnabled(id, enabled, detail) {
   return getSettings(id);
 }
 
-function bindChat(code, botConfigId, chatId) {
+function bindChat(code, botConfigId, chatId, chatName) {
   const row = db().prepare("SELECT * FROM architecture_watch_settings WHERE bind_code=?").get(String(code).toUpperCase());
   if (!row || row.bot_config_id !== botConfigId) throw new Error("Invalid 值守绑定码或接收 Bot 不匹配");
-  if (row.target_chat_id && row.target_chat_id !== chatId) throw new Error("值守已绑定其他群，请先在详情页解除绑定");
-  db().prepare("UPDATE architecture_watch_settings SET target_chat_id=?,revision=revision+1,updated_at=? WHERE watch_id=?").run(chatId, Date.now(), row.watch_id);
+  if (row.target_chat_id && row.target_chat_id !== chatId) throw new Error("值守已绑定其他会话，请先在详情页解除绑定");
+  db().prepare("UPDATE architecture_watch_settings SET target_chat_id=?,target_chat_name=?,revision=revision+1,updated_at=? WHERE watch_id=?")
+    .run(chatId, chatName || `群聊 ${String(chatId).slice(-8)}`, Date.now(), row.watch_id);
   return watches.getWatch(row.watch_id);
 }
 

@@ -12,6 +12,12 @@
 
 网关部署在你自己的 CVM / IDC，通过 **WebSocket 长连接**收发企微消息，通过 **WMA 云 API + ACP SSE**执行 Agent。CloudQ 等技能、工具和业务提示词在 WMA 侧配置，网关负责接入、编排与交付。
 
+「Bot 配对」也支持 **云之家**：创建个人机器人或群组对话机器人，粘贴 Webhook 地址并选择 WMA Agent，即可通过长连接进行文本问答。支持会话隔离、`/new`、`/stop`、「思考中」提示与段落增量输出，并将 Markdown 转换为聊天可读文本。告警 RCA 和架构值守均可选择云之家 Bot，将完整诊断报告直接推送到机器人的固定个人会话或群聊，无需绑定。[云之家接入说明 →](docs/guide.md#yunzhijia)
+
+**飞书应用机器人**：在「Bot 配对 → 飞书」选择「扫码创建」，用飞书扫码确认后绑定 WMA Agent，无需复制应用凭据；已有应用可切换「手动绑定」填写 App ID / App Secret。通过官方 SDK 长连接接收消息，无需公网回调。支持单聊、群聊 @机器人、文本与富文本中的文字、`/new`、`/stop`、段落增量回复及 HTML 报告附件；告警、架构值守和定时任务可绑定到飞书群。[飞书接入说明 →](docs/guide.md#feishu)
+
+「定时任务」支持选择 Bot 和 Prompt，按固定间隔、每天或每周自动执行，并将结果推送到会话。支持立即执行、暂停、执行历史及推送失败重试；所有计划使用北京时间。云之家无需绑定目标，企业微信通过 `/bind-task` 绑定群聊。Bot 列表提供测试推送或连接检查入口。
+
 <a id="capabilities"></a>
 
 ## 不止于把消息转给 AI
@@ -113,6 +119,7 @@ cp .env.example .env
 | --- | --- |
 | 调整群聊隔离、会话与思考过程显示 | [Bot 与对话设置](docs/guide.md#bot-setup) |
 | 固定 WMA 版本，或创建云凭证注入版 | [版本与运行时凭证](docs/guide.md#wma-versions) |
+| 设置定时执行、Prompt 和推送 Bot | [定时任务](docs/guide.md#scheduled-tasks) |
 | 设置来源、策略、Prompt 与执行 Bot | [告警 RCA](docs/guide.md#alert-rca) |
 | 调整环境变量、端口或出站网络 | [环境与网络](docs/guide.md#env-network) |
 | 备份数据库、从 CloudAgent 旧版升级 | [数据与升级](docs/guide.md#operations) |

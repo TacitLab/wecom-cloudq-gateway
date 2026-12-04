@@ -1,3 +1,4 @@
+import { ScheduledTasksView } from '@/components/views/scheduled-tasks-view'
 import { useEffect, useRef, useState } from 'react'
 import { Toaster, toast } from 'sonner'
 import { AlertCircle } from 'lucide-react'
@@ -23,13 +24,14 @@ import { TencentCredentialDialog } from '@/components/dialogs/tencent-credential
 import { useAdminState } from '@/lib/use-admin-state'
 import { VIEW_META, isEmptyState, parseView, parseWatchId, type ViewKey } from '@/lib/views'
 import { OnboardingPage } from '@/components/views/onboarding-view'
+import type { BotPlatform } from '@/lib/types'
 
 type DialogKind = 'agent' | 'wma-credential' | 'tencent' | 'bot' | 'alert'
 
 export default function App() {
   const [view, setView] = useState<ViewKey>(() => parseView(location.hash) ?? 'overview')
   const [watchId, setWatchId] = useState<string | null>(() => parseWatchId(location.hash))
-  const [dialog, setDialog] = useState<{ kind: DialogKind; id?: string } | null>(null)
+  const [dialog, setDialog] = useState<{ kind: DialogKind; id?: string; platform?: BotPlatform } | null>(null)
   const { state, error, reload, refreshing, updatedAt } = useAdminState()
   const [searchOpen, setSearchOpen] = useState(false)
   // 首次加载到空配置时进入独立向导页；一旦进入则保持到全部完成
@@ -79,14 +81,14 @@ export default function App() {
     if (location.hash !== `#${next}`) location.hash = next
   }
 
-  function openDialog(kind: DialogKind, id?: string) {
+  function openDialog(kind: DialogKind, id?: string, platform?: BotPlatform) {
     if (kind === 'bot' && state && state.agents.length === 0)
       return toast.error('请先新增 Agent')
-    if (kind === 'alert' && state && state.bots.length === 0)
-      return toast.error('请先创建 Bot–Agent 配对')
+    if (kind === 'alert' && state && !state.bots.some(bot => bot.enabled && bot.agentConfigId))
+      return toast.error('告警推送请先创建并启用 Bot–Agent 配对')
     if (kind === 'alert' && !id && state && state.tencentCredentials.length === 0)
       return toast.error('请先在凭证管理新增腾讯云凭证')
-    setDialog({ kind, id })
+    setDialog({ kind, id, platform })
   }
 
   const meta = VIEW_META[view]
@@ -113,9 +115,10 @@ export default function App() {
               </div>
             ) : (
               <>
+                {view === 'scheduled-tasks' && <ScheduledTasksView state={state} reload={reload} />}
                 {view === 'overview' && <OverviewView state={state} onSwitch={switchView} />}
                 {view === 'pairings' && (
-                  <PairingsView state={state} reload={reload} onEdit={(id) => openDialog('bot', id)} onSetupAgent={() => switchView('agents')} />
+                  <PairingsView state={state} reload={reload} onEdit={(id, platform) => openDialog('bot', id, platform)} onSetupAgent={() => switchView('agents')} />
                 )}
                 {view === 'agents' && (
                   <AgentsView state={state} reload={reload} onEdit={(id) => openDialog('agent', id)} onSetupCredential={() => switchView('wma-credentials')} />
@@ -154,6 +157,7 @@ export default function App() {
       <QuickNavigation open={searchOpen} onOpenChange={setSearchOpen} onSwitch={switchView} />
 
       <BotDialog
+        platform={dialog?.platform}
         open={dialog?.kind === 'bot'}
         record={state?.bots.find((b) => b.id === dialog?.id)}
         state={state}

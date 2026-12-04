@@ -16,6 +16,8 @@
     "node": ">=24"
   },
   "dependencies": {
-    "@wecom/aibot-node-sdk": "^1.0.3"
+    "@larksuiteoapi/node-sdk": "^1.77.0",
+    "@wecom/aibot-node-sdk": "^1.0.3",
+    "marked": "^18.4.0"
   }
 }

@@ -36,6 +36,26 @@ test("existing WMA storage gains runtime version columns without losing Agent co
   closeDatabase();
   assert.equal(registry.getAgent(original.id).revision, original.revision);
 });
+test("older Bot storage gains platform fields without changing WeCom credentials, bindings or sessions", () => {
+  const key = registry.saveWmaCredential({ name: "Existing", secretId: "AKID_existing", secretKey: "existing-secret" });
+  const agent = registry.saveAgent({ name: "Existing", agentId: "existing", credentialConfigId: key.id });
+  const bot = registry.saveBot({ name: "WeCom", botId: "existing-wecom", secret: "existing-bot-secret", agentConfigId: agent.id });
+  const pairKey = registry.pairForBot(bot.id).pairKey;
+  closeDatabase();
+  const raw = new DatabaseSync(process.env.SQLITE_PATH);
+  for (const column of ["platform", "send_msg_url", "yunzhijia_bot_type"]) raw.exec(`ALTER TABLE wecom_bots DROP COLUMN ${column}`);
+  raw.close();
+  const migrated = registry.getBot(bot.id, { secrets: true });
+  assert.equal(migrated.platform, "wecom");
+  assert.equal(migrated.secret, "existing-bot-secret");
+  assert.equal(migrated.agentConfigId, agent.id);
+  assert.equal(registry.pairForBot(bot.id).pairKey, pairKey);
+  assert.deepEqual(db().prepare("PRAGMA foreign_key_check").all(), []);
+  const cloud = registry.saveBot({ name: "Cloud", platform: "yunzhijia", sendMsgUrl: "https://www.yunzhijia.com/robot/send?yzjtoken=cloud-secret", agentConfigId: agent.id });
+  closeDatabase();
+  assert.equal(registry.getBot(cloud.id, { secrets: true }).sendMsgUrl, "https://www.yunzhijia.com/robot/send?yzjtoken=cloud-secret");
+  assert.equal(registry.getBot(bot.id).platform, "wecom");
+});
 test("previously bound credential versions are catalogued on upgrade without changing their binding", () => {
   const key = registry.saveWmaCredential({ name: "WMA", secretId: "AKID_wma", secretKey: "access-secret" });
   const runtime = registry.saveTencentCredential({ name: "Cloud account", secretId: "AKID_runtime", secretKey: "runtime-secret" });

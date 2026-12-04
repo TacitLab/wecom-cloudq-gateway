@@ -10,6 +10,7 @@ export function AppSidebar({ view, onSwitch, onSearch, state }: {
 }) {
   const { isMobile, setOpenMobile } = useSidebar()
   const counts: Partial<Record<ViewKey, number>> = state ? {
+    'scheduled-tasks': state.scheduledTasks?.length ?? 0,
     pairings: state.bots.length, agents: state.agents.length,
     alerts: state.alertIntegrations.length, 'architecture-watches': state.architectureWatches?.length ?? 0,
   } : {}

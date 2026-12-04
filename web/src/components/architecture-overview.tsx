@@ -36,7 +36,7 @@ export function ArchitectureOverview({ detail, busy, onEnabled, onSettings }: {
       <div className="flex items-center justify-between gap-3"><h2 className="text-sm font-medium">架构值守</h2><DutySwitch label="快捷启用架构值守" checked={detail.settings.enabled} disabled={busy} onChange={onEnabled} /></div>
       <p className="mt-4 text-xl font-semibold">{detail.settings.enabled ? detail.settings.targetChatId ? '已启用' : '等待群绑定' : '未启用'}</p>
       <p className="mt-2 text-xs text-muted-foreground">{detail.settings.schedule.allDay ? '全天值守' : `${detail.settings.schedule.start} — ${detail.settings.schedule.end}`} · 每 {detail.settings.pollIntervalSeconds} 秒检查</p>
-      <p className="mt-2 truncate text-xs text-muted-foreground">{detail.settings.targetChatId ? `推送群：${detail.settings.targetChatName || detail.settings.targetChatId}` : '请在值守设置中配置范围和推送群'}</p>
+      <p className="mt-2 truncate text-xs text-muted-foreground">{detail.settings.targetChatId ? `推送会话：${detail.settings.targetChatName || detail.settings.targetChatId}` : '请在值守设置中配置范围和推送会话'}</p>
       <p className="mt-2 text-xs text-muted-foreground">{detail.settings.lastSuccessAt ? `最近检查 ${new Date(detail.settings.lastSuccessAt).toLocaleString()}` : '尚无成功检查记录'}</p>
       <Button variant="link" size="sm" className="mt-auto self-start px-0 pt-3" onClick={onSettings}>值守设置 →</Button>
     </section>

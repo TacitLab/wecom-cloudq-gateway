@@ -31,7 +31,11 @@ const store = require("./src/store");
 const { serverConfig } = require("./src/config");
 const { diagramFrameDocument } = require("./src/diagram-frame-document");
 const wecomPairing = require("./src/wecom-pairing");
+const feishuPairing = require("./src/feishu-pairing");
 const { safeError } = require("./src/utils");
+const scheduledTasks = require("./src/scheduled-tasks");
+const scheduledWorker = require("./src/scheduled-worker");
+const { fixedTarget } = require("./src/bot-target");
 
 const WEB_DIST = path.join(__dirname, "web", "dist");
 const WEB_MIME = {
@@ -133,12 +137,14 @@ function publicState(botManager) {
     connections: botManager.statuses(),
     alertIntegrations: alertStore.listIntegrations(),
     alertJobs: alertStore.listJobs(50),
+    scheduledTasks: scheduledTasks.list(),
   };
 }
 
 function createServer(options = {}) {
   const config = options.config || serverConfig();
   const botManager = options.botManager || new BotManager();
+  const feishuSessions = options.feishuPairing || feishuPairing;
   const server = http.createServer(async (request, response) => {
     const url = new URL(request.url, `http://${request.headers.host || "localhost"}`);
     try {
@@ -304,8 +310,8 @@ function createServer(options = {}) {
         }
         if (request.method === "POST" && action === "test-push") {
           const settings = architectureDutyStore.getSettings(id), watch = architectureWatch.getWatch(id);
-          if (!settings.botConfigId || !settings.targetChatId) throw new Error("Target WeCom group is not bound");
-          await notifier.sendMessage(settings.botConfigId, settings.targetChatId, `✅ 架构值守测试消息\n架构图：${watch.archName}\n架构图 ID：${watch.archId}\n后续事件及 RCA 结果将推送到当前群。\n[查看架构图](https://console.cloud.tencent.com/advisor?archId=${encodeURIComponent(watch.archId)})`);
+          if (!settings.botConfigId || !settings.targetChatId) throw new Error("推送目标会话尚未绑定");
+          await notifier.sendMessage(settings.botConfigId, settings.targetChatId, `✅ 架构值守测试消息\n架构图：${watch.archName}\n架构图 ID：${watch.archId}\n后续事件及 RCA 结果将推送到当前会话。\n[查看架构图](https://console.cloud.tencent.com/advisor?archId=${encodeURIComponent(watch.archId)})`);
           send(response, 200, { ok: true }); return;
         }
         if (request.method === "POST" && action?.startsWith("events/")) {
@@ -406,26 +412,81 @@ function createServer(options = {}) {
         }
       }
 
-      const botMatch = url.pathname.match(/^\/api\/admin\/bots(?:\/([^/]+))?$/);
+      const scheduledMatch = url.pathname.match(/^\/api\/admin\/scheduled-tasks(?:\/([^/]+))?(?:\/(run|pause|resume|unbind|runs))?$/);
+      if (scheduledMatch) {
+        const [, id, action] = scheduledMatch;
+        if (request.method === "GET" && !id) { send(response, 200, { items: scheduledTasks.list() }); return; }
+        if (request.method === "GET" && id && action === "runs") { send(response, 200, { items: scheduledTasks.history(id) }); return; }
+        if (request.method === "POST" && !id) { send(response, 201, scheduledTasks.save(await readJson(request, config.bodyLimitBytes))); return; }
+        if (request.method === "PUT" && id && !action) { send(response, 200, scheduledTasks.save(await readJson(request, config.bodyLimitBytes), id)); return; }
+        if (request.method === "DELETE" && id && !action) { scheduledTasks.remove(id); send(response, 200, { ok: true }); return; }
+        if (request.method === "POST" && id && action) {
+          if (action === "run") {
+            const run = scheduledTasks.enqueue(id);
+            (options.scheduledWorker || scheduledWorker).schedule();
+            send(response, 202, { id: run.id, status: run.status }); return;
+          }
+          if (action === "pause" || action === "resume") { send(response, 200, scheduledTasks.setEnabled(id, action === "resume")); return; }
+          if (action === "unbind") { send(response, 200, scheduledTasks.unbind(id)); return; }
+        }
+      }
+
+      const botMatch = url.pathname.match(/^\/api\/admin\/bots(?:\/([^/]+))?(?:\/(test))?$/);
       if (botMatch) {
-        const id = botMatch[1];
+        const [, id, action] = botMatch;
+        if (id && action === "test" && request.method === "POST") {
+          const bot = registry.getBot(id);
+          if (!bot) throw new Error("Bot configuration not found");
+          if (!bot.enabled) throw new Error("Invalid 请先启用 Bot");
+          const target = fixedTarget(bot);
+          if (target) {
+            await notifier.sendMessage(id, target.id, `✅ SRE One · Bot 测试成功\n机器人：${bot.name}\n后续任务结果将推送到当前${bot.yunzhijiaBotType === 'group' ? '群聊' : '个人会话'}。`);
+          } else if (!notifier.clientFor(id)?.isConnected) throw new Error("Bot connection unavailable，请检查连接状态");
+          send(response, 200, { ok: true, mode: target ? "push" : "connection" }); return;
+        }
         if (request.method === "POST" && !id) {
           const saved = registry.saveBot(await readJson(request, config.bodyLimitBytes));
           botManager.sync();
           send(response, 201, saved);
           return;
         }
-        if (request.method === "PUT" && id) {
+        if (request.method === "PUT" && id && !action) {
           const saved = registry.saveBot(await readJson(request, config.bodyLimitBytes), id);
           botManager.sync();
           send(response, 200, saved);
           return;
         }
-        if (request.method === "DELETE" && id) {
+        if (request.method === "DELETE" && id && !action) {
           registry.deleteBot(id);
           botManager.sync();
           send(response, 200, { ok: true });
           return;
+        }
+      }
+
+      const feishuPairingMatch = url.pathname.match(/^\/api\/admin\/feishu-pairing(?:\/([^/]+))?(?:\/(complete))?$/);
+      if (feishuPairingMatch) {
+        const [, id, action] = feishuPairingMatch;
+        if (request.method === "POST" && !id) {
+          const input = await readJson(request, config.bodyLimitBytes);
+          send(response, 201, await feishuSessions.createSession({ name: input.name })); return;
+        }
+        if (request.method === "GET" && id && !action) {
+          send(response, 200, feishuSessions.getSessionStatus(id)); return;
+        }
+        if (request.method === "DELETE" && id && !action) {
+          feishuSessions.cancelSession(id);
+          send(response, 200, { ok: true }); return;
+        }
+        if (request.method === "POST" && id && action === "complete") {
+          const input = await readJson(request, config.bodyLimitBytes);
+          const saved = feishuSessions.completeSession(id, credentials => registry.saveBot({
+            platform: "feishu", name: input.name || credentials.botName,
+            botId: credentials.botId, secret: credentials.secret, agentConfigId: input.agentConfigId,
+            groupSessionScope: input.groupSessionScope, showThinking: input.showThinking,
+          }));
+          botManager.sync();
+          send(response, 201, saved); return;
         }
       }
 
@@ -485,7 +546,7 @@ function createServer(options = {}) {
         if (request.method === "POST" && id && action === "test-push") {
           const integration = alertStore.getIntegration(id);
           if (!integration) throw new Error("Alert integration not found");
-          if (!integration.targetChatId) throw new Error("Target WeCom group is not bound");
+          if (!integration.targetChatId) throw new Error("推送目标会话尚未绑定");
           await notifier.sendMessage(integration.botConfigId, integration.targetChatId,
             `✅ **${integration.name}**\n\n告警主动推送测试成功。`);
           send(response, 200, { ok: true });
@@ -518,6 +579,7 @@ function createServer(options = {}) {
       send(response, status, { error: status === 500 ? "Internal server error" : safeError(error) });
     }
   });
+  server.on("close", () => feishuSessions.stop());
   return { botManager, server };
 }
 
@@ -530,12 +592,14 @@ async function main() {
   alertStore.cleanupJobs();
   const interruptedAlerts = alertStore.markInterruptedJobs();
   architectureDutyWorker.recoverInterrupted();
+  scheduledTasks.recoverInterrupted();
   if (interruptedAlerts) console.warn("interrupted_alert_jobs_recovered", { count: interruptedAlerts });
   const { botManager, server } = createServer({ config });
   botManager.sync();
   alertPoller.start();
   architectureDuty.start();
   alertWorker.schedule();
+  scheduledWorker.start();
   server.listen(config.port, config.host, () => {
     console.log(`gateway_listening http://${config.host}:${config.port}/admin`);
   });
@@ -543,6 +607,7 @@ async function main() {
   const cleanupTimer = setInterval(() => {
     store.cleanup();
     alertStore.cleanupJobs();
+    scheduledTasks.cleanup();
     const cutoff = Date.now() - 30 * 86400000;
     db().prepare("DELETE FROM architecture_watch_checks WHERE created_at<?").run(cutoff);
     db().prepare("DELETE FROM architecture_watch_events WHERE completed_at IS NOT NULL AND created_at<?").run(cutoff);
@@ -552,10 +617,11 @@ async function main() {
     clearInterval(cleanupTimer);
     alertPoller.stop();
     architectureDuty.stop();
+    scheduledWorker.stop();
     botManager.stop();
     server.close();
     await Promise.race([
-      Promise.allSettled([scheduler.drain(), alertWorker.drain(), architectureDuty.drain(), architectureDutyWorker.drain()]),
+      Promise.allSettled([scheduler.drain(), alertWorker.drain(), architectureDuty.drain(), architectureDutyWorker.drain(), scheduledWorker.drain()]),
       new Promise((resolve) => setTimeout(resolve, 20000)),
     ]);
     closeDatabase();

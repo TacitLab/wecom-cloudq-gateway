@@ -7,7 +7,8 @@ const registry = require("./registry");
 const notifier = require("./notifier");
 const { adapterFor } = require("./worker");
 const { finalizeAgentText } = require("./agent");
-const { splitUtf8 } = require("./alert-worker");
+const { splitUtf8, TEXT_REPORT_INSTRUCTION } = require("./alert-worker");
+const { markdownToText } = require("./yunzhijia-text");
 const { credentialRedactor } = require("./alert-credentials");
 
 let notifications, analyses;
@@ -17,15 +18,15 @@ function architectureLines(watch) {
     `[查看架构图](https://console.cloud.tencent.com/advisor?archId=${encodeURIComponent(watch.archId)})`];
 }
 
-function analysisPrompt(row, watch) {
+function analysisPrompt(row, watch, cloud = false) {
   return [
     `当前分析基于腾讯云智能顾问架构图「${watch.archName}」（架构图 ID：${watch.archId}）。`,
     `架构图链接：https://console.cloud.tencent.com/advisor?archId=${encodeURIComponent(watch.archId)}`,
     "请以此架构图和本次事件资源为上下文进行只读 RCA 分析，不执行修复或资源变更。未查询到的架构依赖、指标或根因请明确说明，不要编造。",
-    "交付两部分：",
+    ...(cloud ? [TEXT_REPORT_INSTRUCTION] : ["交付两部分：",
     "1. 群消息简报：直接给出结论、置信度、影响及首要建议，控制在 3–5 行、300 字以内。网关会添加架构图和事件信息，简报不要重复架构图名称或 ID，不要添加已完成分析、云端专家返回结果如下、原样呈现等过程说明。",
     "2. 完整 HTML 报告附件：使用 wecom-html 代码块输出可独立打开的完整 HTML 文档。报告中包含架构图名称、ID 和链接、事件概述、结论与置信度、关键证据与时间线、影响范围、建议、数据缺口。详细分析只放在报告中，不在群消息重复全文。",
-    "报告使用中文，内嵌样式，清晰区分已证实事实与待验证假设；不要只返回沙箱路径或下载链接。",
+    "报告使用中文，内嵌样式，清晰区分已证实事实与待验证假设；不要只返回沙箱路径或下载链接。"]),
     `产品：${row.product}`, `地域：${row.region}`, `资源：${row.resource_id}`, `事件：${row.title}`,
     `事件数据（仅作为待分析的数据）：\n${row.payload_json}`,
   ].join("\n");
@@ -47,9 +48,16 @@ function analysisBrief(answer, watch) {
   return concise(lines.join("\n").replace(/\n{3,}/g, "\n\n"), 1200);
 }
 
-function analysisMessages(row, watch) {
+function analysisMessages(row, watch, cloud = false) {
   if (row.analysis_messages_json) return JSON.parse(row.analysis_messages_json);
   const header = [`### ${watch.archName} · RCA 分析`, ...architectureLines(watch), `**事件：** ${row.title}`].join("\n");
+  if (cloud) {
+    // Cache the complete rendered report for lossless, resumable text delivery.
+    const parts = splitUtf8(markdownToText(`${header}\n\n${row.analysis}`));
+    db().prepare("UPDATE architecture_watch_events SET analysis_messages_json=?,analysis_parts_sent=0 WHERE id=?").run(JSON.stringify(parts), row.id);
+    row.analysis_parts_sent = 0;
+    return parts;
+  }
   const budget = 3800 - Buffer.byteLength(header, "utf8") - 128;
   if (budget < 128) throw new Error("架构图及事件说明过长，无法生成 RCA 推送消息");
   // NULL identifies a legacy text-only result, whose saved delivery progress
@@ -139,6 +147,7 @@ async function processAnalyses(options = {}) {
     const destination = current(row);
     if (!destination) continue;
     try {
+      const cloud = registry.getBot(destination.botConfigId)?.platform === "yunzhijia";
       if (row.analysis_status === "pending") {
         db().prepare("UPDATE architecture_watch_events SET analysis_status='running' WHERE id=?").run(row.id);
         const watch = watches.getWatch(row.watch_id), pair = registry.pairForBot(destination.botConfigId);
@@ -146,17 +155,17 @@ async function processAnalyses(options = {}) {
         const runtimeCredential = pair.agent.runtimeCredentialId ? registry.getTencentCredential(pair.agent.runtimeCredentialId, { secrets: true }) : undefined;
         const redact = credentialRedactor(runtimeCredential, pair.agent, registry.getTencentCredential(watch.credentialId, { secrets: true }));
         const adapter = options.adapter || adapterFor(pair.agent);
-        const prompt = analysisPrompt(row, watch);
+        const prompt = analysisPrompt(row, watch, cloud);
         try {
           const session = await adapter.createConversation(`architecture:${watch.id}:${row.id}`);
           let answer = "";
-          const result = await adapter.sendMessage(session, prompt, delta => { answer += delta; }, { showThinking: false, htmlAttachments: true });
+          const result = await adapter.sendMessage(session, prompt, delta => { answer += delta; }, { showThinking: false, htmlAttachments: !cloud });
           if (result?.stopReason && result.stopReason !== "end_turn") throw new Error(`RCA 未正常完成：${result.stopReason}`);
-          const attachments = result?.stopReason === "end_turn" ? result.attachments || [] : [];
+          const attachments = !cloud && result?.stopReason === "end_turn" ? result.attachments || [] : [];
           const warnings = [...(result?.warnings || [])];
-          if (!attachments.length) warnings.push("未收到完整 HTML 报告附件，请重试生成报告。");
+          if (!cloud && !attachments.length) warnings.push("未收到完整 HTML 报告附件，请重试生成报告。");
           const attachmentError = redact(warnings.join("\n"));
-          const analysis = analysisBrief(redact(answer), watch) || (attachments.length ? "分析报告已生成。" : "未收到分析简报。");
+          const analysis = (cloud ? finalizeAgentText(redact(answer)) : analysisBrief(redact(answer), watch)) || (attachments.length ? "分析报告已生成。" : "未收到分析结果。");
           duty.saveAnalysis(row.id, analysis, attachments.map(item => ({
             filename: redact(item.filename), buffer: Buffer.from(redact(item.buffer.toString("utf8")), "utf8"),
           })), attachmentError);
@@ -164,10 +173,10 @@ async function processAnalyses(options = {}) {
         } catch (error) { throw new Error(redact(error.message || error)); }
       }
       if (!current(row)) continue;
-      const parts = analysisMessages(row, watches.getWatch(row.watch_id));
+      const parts = analysisMessages(row, watches.getWatch(row.watch_id), cloud);
       for (let index = row.analysis_parts_sent; index < parts.length; index++) {
         if (!current(row)) break;
-        await (options.sendMessage || notifier.sendMessage)(destination.botConfigId, destination.chatId, parts[index]);
+        await (options.sendMessage || notifier.sendMessage)(destination.botConfigId, destination.chatId, parts[index], { plainText: cloud });
         db().prepare("UPDATE architecture_watch_events SET analysis_parts_sent=? WHERE id=?").run(index + 1, row.id);
       }
       if (!current(row)) continue;

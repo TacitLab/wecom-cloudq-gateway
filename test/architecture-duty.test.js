@@ -355,9 +355,9 @@ test("group binding command supports mentions, enforces Bot scope and never queu
   assert.equal(normalizeGatewayCommand(`@运维 助手 /bind-watch ${f.settings.bindCode}`, "group", "other"), `/bind-watch ${f.settings.bindCode}`);
   const client = { async replyStream(...args) { replies.push(args[2]); } };
   await gateway.handleMessage(f.bot.id, client, { body: { msgtype: "text", chattype: "group", chatid: "group-duty", text: { content: `/bind-watch ${f.settings.bindCode}` } } });
-  assert.match(replies[0], /架构值守推送群/);
+  assert.match(replies[0], /架构值守推送目标/);
   assert.equal(db().prepare("SELECT COUNT(*) AS count FROM wma_tasks").get().count, 0);
-  assert.throws(() => duty.bindChat(f.settings.bindCode, f.bot.id, "another-group"), /已绑定其他群/);
+  assert.throws(() => duty.bindChat(f.settings.bindCode, f.bot.id, "another-group"), /已绑定其他会话/);
 });
 
 test("details, settings and history admin endpoints stay authenticated and use verified cloud resources", async t => {

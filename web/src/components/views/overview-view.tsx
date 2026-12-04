@@ -26,7 +26,7 @@ export function OverviewView({ state, onSwitch }: { state: AdminState | null; on
   const steps = [
     { view: 'wma-credentials' as const, label: '接入凭证', detail: '授权 WMA 智能体能力', icon: KeyRound, count: state?.wmaCredentials.length ?? 0, unit: '个凭证' },
     { view: 'agents' as const, label: '连接智能体', detail: '选择团队需要的运维 Agent', icon: Bot, count: configuredAgentIds.size, unit: '个智能体' },
-    { view: 'pairings' as const, label: '配对企业微信 Bot', detail: '连接团队与智能体', icon: MessagesSquare, count: state?.bots.filter(bot => configuredAgentIds.has(bot.agentConfigId ?? '')).length ?? 0, unit: '个配对' },
+    { view: 'pairings' as const, label: '配对 Bot', detail: '企业微信 / 云之家 / 飞书', icon: MessagesSquare, count: state?.bots.filter(bot => configuredAgentIds.has(bot.agentConfigId ?? '')).length ?? 0, unit: '个配对' },
   ]
   const completed = steps.filter(step => step.count > 0).length
   const nextStep = steps.find(step => step.count === 0)
@@ -71,7 +71,7 @@ export function OverviewView({ state, onSwitch }: { state: AdminState | null; on
             </button>)}</div>
           </> : <div className="overview-empty-jobs">
             <span className="overview-empty-icon"><History className="size-6" /></span>
-            <div className="min-w-0 flex-1"><h3 className="text-sm font-medium">{state.alertIntegrations.length ? '暂时还没有诊断任务' : '让下一条告警，自带排查思路'}</h3><p className="mt-2 max-w-xl text-xs leading-6 text-muted-foreground">{state.alertIntegrations.length ? '告警配置发现新事件后，诊断进度和推送结果会汇总在这里。' : '接入告警来源后，由 Agent 分析根因，并将诊断结果送达企业微信群。'}</p></div>
+            <div className="min-w-0 flex-1"><h3 className="text-sm font-medium">{state.alertIntegrations.length ? '暂时还没有诊断任务' : '让下一条告警，自带排查思路'}</h3><p className="mt-2 max-w-xl text-xs leading-6 text-muted-foreground">{state.alertIntegrations.length ? '告警配置发现新事件后，诊断进度和推送结果会汇总在这里。' : '接入告警来源后，由 Agent 分析根因，并将诊断结果送达企业微信、云之家或飞书。'}</p></div>
             <Button variant="outline" size="sm" onClick={() => onSwitch(state.alertIntegrations.length ? 'alerts' : alertSetupView)}>{state.alertIntegrations.length ? '查看告警配置' : alertSetupLabel}<ArrowRight /></Button>
           </div>}
       </PanelCard>

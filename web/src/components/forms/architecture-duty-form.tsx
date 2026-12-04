@@ -1,3 +1,4 @@
+import { botBindingHint, botLabel } from '@/lib/bot-channel'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { ChevronDown, Cloud, Settings2 } from 'lucide-react'
@@ -42,6 +43,8 @@ export function ArchitectureDutyForm({ detail, state, onSaved }: {
   const [acting, setActing] = useState(false)
   const base = `/api/admin/architecture-watches/${detail.watch.id}`
   const actual = detail.settings
+  const selectedBot = state?.bots.find(bot => bot.id === draft.botConfigId)
+  const cloud = selectedBot?.platform === 'yunzhijia'
   const botChanged = draft.botConfigId !== actual.botConfigId
   function patchProduct(id: string, patch: Partial<ProductDuty>) {
     setDraft(current => ({ ...current, products: { ...current.products, [id]: { ...current.products[id], ...patch } } }))
@@ -60,7 +63,7 @@ export function ArchitectureDutyForm({ detail, state, onSaved }: {
       e.preventDefault(); setSaving(true)
       try {
         const next = await api<ArchitectureDutySettings>(`${base}/settings`, { method: 'PUT', body: JSON.stringify({ ...draft, enabled: actual.enabled }) })
-        setDraft(next); onSaved(next); toast.success(next.enabled && !next.targetChatId ? '设置已保存，请到目标群发送绑定指令后开始值守' : '值守设置已保存')
+        setDraft(next); onSaved(next); toast.success(next.enabled && !next.targetChatId ? '设置已保存，请到目标会话发送绑定指令后开始值守' : '值守设置已保存')
       } catch (error) { toast.error(error instanceof Error ? error.message : String(error)) }
       finally { setSaving(false) }
     }}>
@@ -68,34 +71,34 @@ export function ArchitectureDutyForm({ detail, state, onSaved }: {
         <section aria-labelledby="duty-common-title" className="min-w-0 rounded-lg border">
           <div className="border-b bg-muted/30 px-4 py-3 sm:px-5">
             <div className="flex flex-wrap items-center gap-2"><h3 id="duty-common-title" className="font-semibold">统一值守设置</h3><Badge variant="secondary">云资源与 APM 共用</Badge></div>
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">两类监测范围共用以下时间、推送群和 RCA 设置。整体启停由页面上方的「架构值守」开关控制。</p>
+            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">两类监测范围共用以下时间、推送会话和 RCA 设置。整体启停由页面上方的「架构值守」开关控制。</p>
           </div>
           <div className="grid min-w-0 divide-y lg:grid-cols-2 lg:divide-x lg:divide-y-0">
           <div className="grid min-w-0 content-start gap-4 p-4 sm:p-5">
-          <h4 className="text-sm font-medium">群推送与 RCA 分析</h4>
+          <h4 className="text-sm font-medium">推送与 RCA 分析</h4>
           <div className="grid gap-2"><Label htmlFor="duty-bot">推送 Bot</Label>
             <Select value={draft.botConfigId || '__none__'} onValueChange={value => setDraft({ ...draft, botConfigId: value === '__none__' ? '' : value ?? '' })}>
-              <SelectTrigger id="duty-bot"><SelectValue>{value => state?.bots.find(b => b.id === value)?.name || '请选择推送 Bot'}</SelectValue></SelectTrigger>
-              <SelectContent><SelectItem value="__none__">请选择推送 Bot</SelectItem>{state?.bots.filter(b => b.enabled && b.agentConfigId).map(bot => <SelectItem key={bot.id} value={bot.id}>{bot.name} · {bot.agentName}</SelectItem>)}</SelectContent>
+              <SelectTrigger id="duty-bot"><SelectValue>{value => state?.bots.find(b => b.id === value) ? botLabel(state.bots.find(b => b.id === value)!) : '请选择推送 Bot'}</SelectValue></SelectTrigger>
+              <SelectContent alignItemWithTrigger={false}><SelectItem value="__none__">请选择推送 Bot</SelectItem>{state?.bots.filter(b => b.enabled && b.agentConfigId).map(bot => <SelectItem key={bot.id} value={bot.id}>{botLabel(bot)} · {bot.agentName}</SelectItem>)}</SelectContent>
             </Select>
-            {!state?.bots.some(b => b.enabled && b.agentConfigId) && <p className="text-xs text-muted-foreground">请先配置已启用且绑定 Agent 的企业微信 Bot。</p>}
+            {!state?.bots.some(b => b.enabled && b.agentConfigId) && <p className="text-xs text-muted-foreground">请先配置已启用且绑定 Agent 的企业微信、云之家或飞书 Bot。</p>}
           </div>
-          <div className="flex items-center justify-between gap-3"><div><Label>开启 RCA 分析</Label><p className="mt-1 text-xs text-muted-foreground">先推送事件，再由所选 Bot 绑定的 Agent 发送分析简报和 HTML 报告附件。恢复事件仅推送恢复通知。</p></div>
+          <div className="flex items-center justify-between gap-3"><div><Label>开启 RCA 分析</Label><p className="mt-1 text-xs text-muted-foreground">{selectedBot?.platform === 'yunzhijia' ? '先推送事件，再由所选 Bot 绑定的 Agent 发送完整 RCA 文本报告，长报告自动分段。' : '先推送事件，再由所选 Bot 绑定的 Agent 发送分析简报和 HTML 报告附件。'}恢复事件仅推送恢复通知。</p></div>
             <DutySwitch label="开启 RCA 分析" checked={draft.rcaEnabled} onChange={rcaEnabled => setDraft({ ...draft, rcaEnabled })} /></div>
           {draft.rcaEnabled && <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">RCA 运行环境与凭证说明</summary><p className="mt-2 leading-relaxed">RCA 使用所选 Bot 绑定 Agent 的使用版本和运行环境；云资源凭证请在 WMA Agent 的凭证注入版中配置。</p></details>}
           <div className="min-w-0 rounded-md bg-muted/40 p-3 text-sm">
-            {botChanged ? <p>保存新 Bot 后生成群绑定指令。</p> : actual.targetChatId ? <div className="grid gap-3"><div><p className="text-xs text-muted-foreground">已绑定推送群</p><p className="mt-1 break-all">{actual.targetChatName || actual.targetChatId}</p></div>
-              <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" size="sm" disabled={acting} onClick={() => void action('test-push', '测试消息已推送到值守群')}>测试群推送</Button>
+            {cloud ? <div className="grid gap-2"><p>{botBindingHint(selectedBot)}</p>{botChanged ? <p className="text-xs text-muted-foreground">保存后使用此机器人推送。</p> : <Button type="button" variant="outline" size="sm" disabled={acting} onClick={() => void action('test-push', '测试消息已推送')}>测试推送</Button>}</div> : botChanged ? <p>保存新 Bot 后生成会话绑定指令。</p> : actual.targetChatId ? <div className="grid gap-3"><div><p className="text-xs text-muted-foreground">已绑定推送会话</p><p className="mt-1 break-all">{actual.targetChatName || actual.targetChatId}</p></div>
+              <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" size="sm" disabled={acting} onClick={() => void action('test-push', '测试消息已推送到值守会话')}>测试推送</Button>
                 <Button type="button" variant="outline" size="sm" disabled={acting || !actual.enabled} onClick={() => void action('check', '检查已完成，请在历史记录查看结果')}>立即检查</Button>
                 <Button type="button" variant="ghost" size="sm" disabled={acting} onClick={async () => {
-                  try { const next = await api<ArchitectureDutySettings>(`${base}/unbind`, { method: 'POST', body: '{}' }); setDraft(next); onSaved(next); toast.success('已解除群绑定并暂停值守') }
+                  try { const next = await api<ArchitectureDutySettings>(`${base}/unbind`, { method: 'POST', body: '{}' }); setDraft(next); onSaved(next); toast.success('已解除会话绑定并暂停值守') }
                   catch (error) { toast.error(error instanceof Error ? error.message : String(error)) }
-                }}>解除群绑定</Button></div>
-            </div> : actual.botConfigId ? <div className="grid gap-2"><p>将所选 Bot 加入目标企业微信群，@Bot 并发送：</p>
-              <div className="flex gap-2"><Input readOnly aria-label="值守群绑定指令" className="font-mono" value={`/bind-watch ${actual.bindCode}`} onFocus={e => e.target.select()} />
+                }}>解除会话绑定</Button></div>
+            </div> : actual.botConfigId ? <div className="grid gap-2"><p>{botBindingHint(selectedBot)}</p>
+              <div className="flex gap-2"><Input readOnly aria-label="值守会话绑定指令" className="font-mono" value={`/bind-watch ${actual.bindCode}`} onFocus={e => e.target.select()} />
                 <Button type="button" variant="outline" onClick={async () => { if (await copyText(`/bind-watch ${actual.bindCode}`)) toast.success('绑定指令已复制'); else toast.info('请手动选择并复制绑定指令') }}>复制</Button></div>
-              <p className="text-xs text-muted-foreground">群绑定成功后本页会自动更新。开启值守且在值守时段内时开始检查。</p>
-            </div> : <p>选择 Bot 并保存后，生成目标群绑定指令。</p>}
+              <p className="text-xs text-muted-foreground">会话绑定成功后本页会自动更新。开启值守且在值守时段内时开始检查。</p>
+            </div> : <p>选择 Bot 并保存后，生成目标会话绑定指令。</p>}
           </div>
           </div>
           <div className="grid min-w-0 content-start gap-4 p-4 sm:p-5">

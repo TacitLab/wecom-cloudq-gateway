@@ -1,3 +1,4 @@
+import { botBindingHint } from '@/lib/bot-channel'
 import { matchesSearch } from '@/lib/list-filters'
 import { useState } from 'react'
 import { toast } from 'sonner'
@@ -42,6 +43,7 @@ export function AlertsView({
   onSetupCredential: () => void
 }) {
   const [manualCopyCommand, setManualCopyCommand] = useState('')
+  const [manualCopyHint, setManualCopyHint] = useState('')
   const [query, setQuery] = useState(''), [filter, setFilter] = useState('all')
   const [jobQuery, setJobQuery] = useState(''), [jobFilter, setJobFilter] = useState('all')
   const items = (state?.alertIntegrations ?? []).filter(a => matchesSearch(query, a.name, a.botName, a.agentName, a.credentialName, a.region) && (filter === 'all' || (filter === 'attention' ? a.lastError || !a.targetChatId : filter === 'enabled' ? a.enabled : !a.enabled)))
@@ -49,10 +51,13 @@ export function AlertsView({
 
   async function copyBindCode(bindCode: string) {
     const command = `/bind-alert ${bindCode}`
+    const integration = state?.alertIntegrations.find(item => item.bindCode === bindCode)
+    const hint = botBindingHint(state?.bots.find(bot => bot.id === integration?.botConfigId))
     if (await copyText(command)) {
-      toast.success('绑定指令已复制，请在目标企业微信群发送')
+      toast.success(`绑定指令已复制。${hint}`)
     } else {
       setManualCopyCommand(command)
+      setManualCopyHint(hint)
     }
   }
 
@@ -113,7 +118,7 @@ export function AlertsView({
         <DialogContent>
           <DialogHeader>
             <DialogTitle>手动复制绑定指令</DialogTitle>
-            <DialogDescription>浏览器未允许自动复制。请复制下方指令，在目标企业微信群中 @所选机器人后发送。</DialogDescription>
+            <DialogDescription>浏览器未允许自动复制。请复制下方指令。{manualCopyHint}</DialogDescription>
           </DialogHeader>
           <Input
             aria-label="绑定指令"
@@ -165,7 +170,7 @@ export function AlertsView({
                   <TableCell>
                     {a.targetChatId ? (
                       <>
-                        <StatusBadge tone="success">已绑定</StatusBadge>
+                        <StatusBadge tone="success">{state?.bots.find(b => b.id === a.botConfigId)?.platform === 'yunzhijia' ? '固定地址' : '已绑定'}</StatusBadge>
                         <div className="mt-1 text-xs text-muted-foreground">{a.targetChatName}</div>
                       </>
                     ) : (
@@ -209,7 +214,7 @@ export function AlertsView({
                         测试推送
                       </Button>
 
-                      {a.targetChatId && (
+                      {a.targetChatId && state?.bots.find(b => b.id === a.botConfigId)?.platform !== 'yunzhijia' && (
                         <ConfirmButton
                           trigger={
                             <Button variant="outline" size="sm">

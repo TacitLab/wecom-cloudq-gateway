@@ -33,7 +33,7 @@ function finalizeAgentText(value) {
   return text;
 }
 
-function createAgentTextFormatter(onDelta) {
+function createAgentTextFormatter(onDelta, messagePrefix = "💬 ") {
   let hasText = false;
   let lastMessageId;
   let boundaryAfterTool = false;
@@ -62,7 +62,7 @@ function createAgentTextFormatter(onDelta) {
     let formattedText = text;
     if (startsNewProgress) {
       if (hasText) append(paragraphSeparator(tail, ""));
-      append("💬 ");
+      append(messagePrefix);
       formattedText = text.replace(/^\n+/, "");
     }
 
@@ -118,7 +118,7 @@ class AgentAdapter {
       await session.connect({ signal: options.signal });
 
       const finalText = options.showThinking === false ? createFinalAgentTextCollector() : undefined;
-      const onNotification = finalText ? finalText.onNotification : createAgentTextFormatter(onDelta);
+      const onNotification = finalText ? finalText.onNotification : createAgentTextFormatter(onDelta, options.messagePrefix);
       const htmlRequested = options.htmlAttachments && expectsHtmlAttachment(content);
       const htmlReply = options.htmlAttachments ? createHtmlReply(onNotification, { allowHtmlFence: htmlRequested }) : undefined;
 

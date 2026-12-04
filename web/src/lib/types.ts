@@ -1,7 +1,13 @@
+export type BotPlatform = 'wecom' | 'yunzhijia' | 'feishu'
+
 export interface BotConfig {
   id: string
   name: string
   botId: string
+  platform?: BotPlatform
+  yunzhijiaBotType?: 'personal' | 'group'
+  sendUrlConfigured?: boolean
+  sendUrlOrigin?: string
   agentConfigId: string | null
   agentName: string
   groupSessionScope: 'chat' | 'user'
@@ -104,6 +110,7 @@ export interface AlertJob {
 }
 
 export interface AdminState {
+  scheduledTasks?: ScheduledTask[]
   architectureWatches: ArchitectureWatch[]
   bots: BotConfig[]
   agents: AgentConfig[]
@@ -216,4 +223,17 @@ export interface RemoteAgentVersion {
   runtimeCredentialName?: string | null
   runtimeRegion?: string | null
   runtimeCredentialOutdated?: boolean
+}
+
+export type TaskSchedule = { kind: 'interval'; everyMinutes: number; timezone?: string }
+  | { kind: 'daily' | 'weekly'; time: string; days: number[]; timezone?: string }
+export interface ScheduledTask {
+  id: string; name: string; botConfigId: string; botName: string; agentName: string; prompt: string
+  schedule: TaskSchedule; enabled: boolean; revision: number; targetChatId: string; targetChatName: string
+  bindCode: string; nextRunAt: number; createdAt: number; updatedAt: number
+  lastRun: { id: string; status: string; error: string; createdAt: number; completedAt: number | null } | null
+}
+export interface ScheduledRun {
+  id: string; source: string; scheduledAt: number; status: string; answer: string; error: string | null
+  startedAt: number | null; completedAt: number | null; createdAt: number
 }

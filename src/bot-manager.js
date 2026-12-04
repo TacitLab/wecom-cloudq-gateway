@@ -2,22 +2,26 @@
 
 const crypto = require("node:crypto");
 const { WSClient } = require("@wecom/aibot-node-sdk");
+const { YunzhijiaClient } = require("./yunzhijia");
+const { FeishuClient } = require("./feishu");
 const gateway = require("./gateway");
 const notifier = require("./notifier");
 const registry = require("./registry");
 const { safeError } = require("./utils");
 
 class BotManager {
-  constructor() {
+  constructor(options = {}) {
     this.connections = new Map();
+    this.createYunzhijiaClient = options.createYunzhijiaClient || (bot => new YunzhijiaClient(bot));
+    this.createFeishuClient = options.createFeishuClient || (bot => new FeishuClient(bot));
   }
 
   fingerprint(bot) {
-    return crypto.createHash("sha256").update(JSON.stringify([bot.botId, bot.secret, bot.wsUrl])).digest("hex");
+    return crypto.createHash("sha256").update(JSON.stringify([bot.platform, bot.botId, bot.secret, bot.wsUrl, bot.sendMsgUrl, bot.yunzhijiaBotType])).digest("hex");
   }
 
   create(bot) {
-    const client = new WSClient({
+    const client = bot.platform === "feishu" ? this.createFeishuClient(bot) : bot.platform === "yunzhijia" ? this.createYunzhijiaClient(bot) : new WSClient({
       botId: bot.botId,
       secret: bot.secret,
       maxReconnectAttempts: -1,
@@ -45,9 +49,9 @@ class BotManager {
     client.on("reconnecting", (attempt) => setStatus("reconnecting", `attempt ${attempt}`));
     client.on("error", (error) => {
       setStatus("error", safeError(error));
-      console.error("wecom_connection_error", { botConfigId: bot.id, message: safeError(error) });
+      console.error("bot_connection_error", { botConfigId: bot.id, message: safeError(error) });
     });
-    for (const eventName of ["message.text", "message.voice", "message.mixed"]) {
+    for (const eventName of ["yunzhijia", "feishu"].includes(bot.platform) ? ["message"] : ["message.text", "message.voice", "message.mixed"]) {
       client.on(eventName, (frame) => gateway.safeMessageHandler(bot.id, client, frame));
     }
     client.on("event.enter_chat", (frame) => {
